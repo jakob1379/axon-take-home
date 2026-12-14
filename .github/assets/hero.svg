@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-labelledby="hero-title hero-desc">
+  <title id="hero-title">USGS Gateway</title>
+  <desc id="hero-desc">Banner for USGS Gateway: validated queries, unified errors, and SQLite reporting over USGS FDSN, accompanied by a static seismogram waveform.</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    </style>
+    <linearGradient id="trace-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#4FD1C5" stop-opacity="0.15"/>
+      <stop offset="25%" stop-color="#4FD1C5" stop-opacity="0.55"/>
+      <stop offset="58%" stop-color="#4FD1C5" stop-opacity="1"/>
+      <stop offset="82%" stop-color="#4FD1C5" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#4FD1C5" stop-opacity="0.12"/>
+    </linearGradient>
+    <linearGradient id="grid-fade" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#283344" stop-opacity="0"/>
+      <stop offset="12%" stop-color="#283344" stop-opacity="0.8"/>
+      <stop offset="88%" stop-color="#283344" stop-opacity="0.8"/>
+      <stop offset="100%" stop-color="#283344" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Self-contained card surface (reads cleanly on both GitHub light and dark themes) -->
+  <rect x="0.5" y="0.5" width="1199" height="299" rx="12" fill="#11161F" stroke="#283344" stroke-width="1"/>
+
+  <!-- Subtle instrument grid behind the seismogram -->
+  <g opacity="0.75">
+    <line x1="56" y1="184" x2="1144" y2="184" stroke="url(#grid-fade)" stroke-width="1" stroke-dasharray="3 5"/>
+    <line x1="56" y1="224" x2="1144" y2="224" stroke="url(#grid-fade)" stroke-width="1"/>
+    <line x1="56" y1="264" x2="1144" y2="264" stroke="url(#grid-fade)" stroke-width="1" stroke-dasharray="3 5"/>
+    <!-- Vertical time-tick marks -->
+    <g stroke="#283344" stroke-width="1" opacity="0.55">
+      <line x1="160" y1="218" x2="160" y2="230"/>
+      <line x1="280" y1="218" x2="280" y2="230"/>
+      <line x1="400" y1="218" x2="400" y2="230"/>
+      <line x1="520" y1="218" x2="520" y2="230"/>
+      <line x1="640" y1="218" x2="640" y2="230"/>
+      <line x1="760" y1="218" x2="760" y2="230"/>
+      <line x1="880" y1="218" x2="880" y2="230"/>
+      <line x1="1000" y1="218" x2="1000" y2="230"/>
+    </g>
+  </g>
+
+  <!-- Quiet seismogram trace: microseismic baseline -> P-wave onset -> S-wave peak -> decaying coda -->
+  <path
+    d="M 56 224
+       L 140 224 L 146 222 L 152 225 L 160 224
+       L 265 224 L 272 221 L 279 226 L 286 223 L 294 224
+       L 420 224 L 428 222 L 435 226 L 442 223 L 450 224
+       L 548 224 L 555 219 L 562 229 L 569 216 L 576 232 L 583 218 L 590 229 L 597 221 L 605 226 L 614 223 L 624 224
+       L 668 224 L 675 210 L 682 242 L 689 194 L 696 258 L 703 176 L 710 272 L 717 166 L 724 268
+       L 731 182 L 738 256 L 745 196 L 752 246 L 759 204 L 766 240 L 773 210 L 780 235 L 788 214
+       L 796 232 L 804 217 L 812 230 L 820 219 L 828 228 L 836 220 L 845 227 L 854 221 L 864 226
+       L 874 222 L 885 225 L 896 223 L 910 225 L 926 223 L 946 224 L 1144 224"
+    fill="none"
+    stroke="url(#trace-grad)"
+    stroke-width="2.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"/>
+
+  <!-- Subtle peak marker -->
+  <circle cx="717" cy="166" r="3.5" fill="#4FD1C5"/>
+  <circle cx="717" cy="166" r="8" fill="#4FD1C5" opacity="0.16"/>
+
+  <!-- Typography block (generous right-side slack) -->
+  <rect x="64" y="52" width="32" height="3" rx="1.5" fill="#4FD1C5"/>
+  <text x="64" y="108" class="sans" font-size="44" font-weight="700" fill="#F1F5F9" letter-spacing="-0.02em">USGS Gateway</text>
+  <text x="64" y="146" class="sans" font-size="18" font-weight="400" fill="#94A3B8">Validated queries, unified errors, and SQLite reporting over USGS FDSN.</text>
+</svg>

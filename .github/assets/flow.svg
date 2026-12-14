@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 540" width="1200" height="540" role="img" aria-labelledby="flow-title flow-desc">
+  <title id="flow-title">USGS Gateway Request Flow</title>
+  <desc id="flow-desc">Diagram showing client requests to /v1/events and /v1/events/summary passing through the FastAPI gateway (validate, translate, call USGS with 3 attempts, 0.5s then 1s backoff, and a 10s deadline), saving events to SQLite, mapping errors to one JSON error envelope, and /v1/report reading directly from SQLite with no upstream call.</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    </style>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#4FD1C5"/>
+    </marker>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#94A3B8"/>
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#64748B"/>
+    </marker>
+  </defs>
+
+  <!-- Self-contained card surface -->
+  <rect x="0.5" y="0.5" width="1199" height="539" rx="12" fill="#11161F" stroke="#283344" stroke-width="1"/>
+
+  <!-- Header -->
+  <text x="36" y="42" class="mono" font-size="13" font-weight="700" fill="#4FD1C5" letter-spacing="0.08em">REQUEST FLOW</text>
+  <g transform="translate(770, 38)">
+    <line x1="0" y1="0" x2="22" y2="0" stroke="#4FD1C5" stroke-width="2"/>
+    <text x="30" y="4" class="sans" font-size="13" fill="#94A3B8">Upstream + save</text>
+    <line x1="154" y1="0" x2="176" y2="0" stroke="#94A3B8" stroke-width="2"/>
+    <text x="184" y="4" class="sans" font-size="13" fill="#94A3B8">Local read</text>
+    <line x1="274" y1="0" x2="296" y2="0" stroke="#64748B" stroke-width="1.8" stroke-dasharray="4 3"/>
+    <text x="304" y="4" class="sans" font-size="13" fill="#94A3B8">Error path</text>
+  </g>
+
+  <!-- LEFT: Client -->
+  <rect x="36" y="96" width="128" height="388" rx="10" fill="#18202C" stroke="#283344" stroke-width="1.2"/>
+  <text x="100" y="284" text-anchor="middle" class="sans" font-size="17" font-weight="700" fill="#F1F5F9">Client</text>
+  <text x="100" y="306" text-anchor="middle" class="mono" font-size="13" fill="#94A3B8">HTTP / JSON</text>
+
+  <!-- CENTER: FastAPI Gateway container -->
+  <rect x="382" y="76" width="552" height="428" rx="10" fill="#151C28" stroke="#283344" stroke-width="1.2"/>
+  <text x="402" y="102" class="sans" font-size="14" font-weight="700" fill="#94A3B8">FastAPI Gateway</text>
+  <text x="914" y="102" text-anchor="end" class="mono" font-size="12.5" fill="#7D8FA6">X-Request-ID on every response</text>
+
+  <!-- Gateway Step 1: Validate -->
+  <rect x="402" y="124" width="136" height="86" rx="8" fill="#18202C" stroke="#2E3B4E" stroke-width="1.2"/>
+  <text x="470" y="156" text-anchor="middle" class="sans" font-size="16" font-weight="700" fill="#F1F5F9">Validate</text>
+  <text x="470" y="177" text-anchor="middle" class="sans" font-size="13" fill="#94A3B8">Strict query</text>
+  <text x="470" y="194" text-anchor="middle" class="sans" font-size="13" fill="#94A3B8">params (422)</text>
+
+  <!-- Gateway Step 2: Translate -->
+  <rect x="564" y="124" width="136" height="86" rx="8" fill="#18202C" stroke="#2E3B4E" stroke-width="1.2"/>
+  <text x="632" y="156" text-anchor="middle" class="sans" font-size="16" font-weight="700" fill="#F1F5F9">Translate</text>
+  <text x="632" y="177" text-anchor="middle" class="sans" font-size="13" fill="#94A3B8">Gateway to</text>
+  <text x="632" y="194" text-anchor="middle" class="sans" font-size="13" fill="#94A3B8">USGS names</text>
+
+  <!-- Gateway Step 3: Call USGS -->
+  <rect x="726" y="124" width="188" height="86" rx="8" fill="#18202C" stroke="#4FD1C5" stroke-opacity="0.55" stroke-width="1.4"/>
+  <text x="820" y="154" text-anchor="middle" class="sans" font-size="16" font-weight="700" fill="#F1F5F9">Call USGS</text>
+  <text x="820" y="176" text-anchor="middle" class="sans" font-size="12.5" fill="#94A3B8">3 tries · 0.5s, 1s backoff</text>
+  <text x="820" y="194" text-anchor="middle" class="sans" font-size="12.5" fill="#94A3B8">10s deadline</text>
+
+  <!-- Gateway Middle: Error Envelope -->
+  <rect x="402" y="250" width="384" height="72" rx="8" fill="#11161F" stroke="#3B4A62" stroke-width="1.2" stroke-dasharray="5 4"/>
+  <text x="594" y="279" text-anchor="middle" class="sans" font-size="15" font-weight="700" fill="#E2E8F0">Map errors to one JSON envelope</text>
+  <text x="594" y="302" text-anchor="middle" class="mono" font-size="12.5" fill="#94A3B8">{error: {code, message, details, request_id}}</text>
+
+  <!-- Gateway Bottom: Report Handler -->
+  <rect x="402" y="392" width="384" height="76" rx="8" fill="#18202C" stroke="#2E3B4E" stroke-width="1.2"/>
+  <text x="594" y="423" text-anchor="middle" class="sans" font-size="16" font-weight="700" fill="#F1F5F9">Report handler</text>
+  <text x="594" y="446" text-anchor="middle" class="sans" font-size="13.5" fill="#94A3B8">Aggregates stored events · no upstream call</text>
+
+  <!-- RIGHT TOP: USGS FDSN API -->
+  <rect x="996" y="116" width="168" height="102" rx="10" fill="#18202C" stroke="#4FD1C5" stroke-opacity="0.55" stroke-width="1.4"/>
+  <text x="1080" y="150" text-anchor="middle" class="sans" font-size="16" font-weight="700" fill="#F1F5F9">USGS FDSN API</text>
+  <text x="1080" y="174" text-anchor="middle" class="mono" font-size="13" fill="#4FD1C5">/query · /count</text>
+  <text x="1080" y="198" text-anchor="middle" class="sans" font-size="12.5" fill="#94A3B8">External upstream</text>
+
+  <!-- RIGHT BOTTOM: SQLite Store -->
+  <rect x="996" y="372" width="168" height="108" rx="10" fill="#18202C" stroke="#283344" stroke-width="1.2"/>
+  <text x="1080" y="408" text-anchor="middle" class="sans" font-size="16" font-weight="700" fill="#F1F5F9">SQLite Store</text>
+  <text x="1080" y="432" text-anchor="middle" class="mono" font-size="13" fill="#94A3B8">events table</text>
+  <text x="1080" y="456" text-anchor="middle" class="sans" font-size="12.5" fill="#94A3B8">Local persistence</text>
+
+  <!-- ARROWS: Upstream path -->
+  <!-- Client -> Validate -->
+  <line x1="164" y1="167" x2="399" y2="167" stroke="#4FD1C5" stroke-width="2" marker-end="url(#arrow-accent)"/>
+  <text x="273" y="138" text-anchor="middle" class="mono" font-size="13" fill="#F1F5F9">GET /v1/events</text>
+  <text x="273" y="157" text-anchor="middle" class="mono" font-size="13" fill="#F1F5F9">GET /v1/events/summary</text>
+
+  <!-- Validate -> Translate -->
+  <line x1="538" y1="167" x2="561" y2="167" stroke="#4FD1C5" stroke-width="2" marker-end="url(#arrow-accent)"/>
+
+  <!-- Translate -> Call USGS -->
+  <line x1="700" y1="167" x2="723" y2="167" stroke="#4FD1C5" stroke-width="2" marker-end="url(#arrow-accent)"/>
+
+  <!-- Call USGS <-> USGS FDSN API -->
+  <line x1="917" y1="167" x2="993" y2="167" stroke="#4FD1C5" stroke-width="2" marker-start="url(#arrow-accent)" marker-end="url(#arrow-accent)"/>
+
+  <!-- Call USGS -> SQLite Store (save events) -->
+  <path d="M 866 210 L 866 398 L 993 398" fill="none" stroke="#4FD1C5" stroke-width="2" stroke-linejoin="round" marker-end="url(#arrow-accent)"/>
+  <text x="932" y="388" text-anchor="middle" class="sans" font-size="13" fill="#4FD1C5">save events</text>
+
+  <!-- ARROWS: Error path -->
+  <!-- Validate -> Error Envelope -->
+  <line x1="470" y1="210" x2="470" y2="247" stroke="#64748B" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrow-muted)"/>
+
+  <!-- Call USGS -> Error Envelope -->
+  <path d="M 820 210 L 820 286 L 789 286" fill="none" stroke="#64748B" stroke-width="1.8" stroke-dasharray="4 3" stroke-linejoin="round" marker-end="url(#arrow-muted)"/>
+
+  <!-- Error Envelope -> Client -->
+  <line x1="402" y1="286" x2="167" y2="286" stroke="#64748B" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrow-muted)"/>
+  <text x="273" y="276" text-anchor="middle" class="sans" font-size="13" fill="#94A3B8">4xx / 5xx JSON error</text>
+
+  <!-- ARROWS: Local report path (no upstream call) -->
+  <!-- Client -> Report Handler -->
+  <line x1="164" y1="430" x2="399" y2="430" stroke="#94A3B8" stroke-width="2" marker-end="url(#arrow-slate)"/>
+  <text x="273" y="418" text-anchor="middle" class="mono" font-size="13" fill="#F1F5F9">GET /v1/report</text>
+  <text x="273" y="451" text-anchor="middle" class="sans" font-size="13" fill="#94A3B8">No upstream call</text>
+
+  <!-- Report Handler <-> SQLite Store -->
+  <line x1="789" y1="444" x2="993" y2="444" stroke="#94A3B8" stroke-width="2" marker-start="url(#arrow-slate)" marker-end="url(#arrow-slate)"/>
+  <text x="891" y="464" text-anchor="middle" class="sans" font-size="13" fill="#94A3B8">read aggregates</text>
+</svg>
