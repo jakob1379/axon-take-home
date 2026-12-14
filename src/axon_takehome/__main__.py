@@ -1,3 +1,4 @@
-from axon_takehome.hello import main
+from axon_takehome.server import main
 
-main()
+if __name__ == "__main__":
+    main()

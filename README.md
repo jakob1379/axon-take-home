@@ -1,41 +1,77 @@
 # axon-takehome
 
-AXON Networks Python Engineer take-home
+A small FastAPI gateway in front of the
+[USGS earthquake API](https://earthquake.usgs.gov/fdsnws/event/1/). It validates
+a narrow set of parameters, translates them to USGS's names, maps every upstream
+failure to one error envelope, and stores what it fetched in SQLite for a
+report.
 
-Requires Python 3.13+ and uses uv for environment and dependency management.
+Requires Python 3.13+ and [uv](https://docs.astral.sh/uv/).
 
-## Getting started
-
-1. Install uv (if not already installed)
-
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-```
-
-2. Install dependencies
+## Run
 
 ```bash
 uv sync
+uv run axon-takehome            # http://127.0.0.1:8000, set HOST/PORT to change
 ```
 
-3. Run the app
+Or with Docker:
 
 ```bash
-uv run python -m axon_takehome
+docker build -t axon-takehome .
+docker run --rm -p 8000:8000 axon-takehome
 ```
 
-If a console script entry point was generated, you can also use:
+Events are stored in `axon_takehome.sqlite3` in the working directory.
+
+## Endpoints
+
+| Endpoint                 | What it does                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------- |
+| `GET /v1/events`         | Earthquakes matching the filters, in upstream order. Saves them.                            |
+| `GET /v1/events/summary` | Total matches (`/count`) and the largest event (`/query`, by magnitude). Saves the largest. |
+| `GET /v1/report`         | Aggregates over everything stored. No upstream calls.                                       |
+| `GET /healthz`           | `{"status": "ok"}`. No I/O.                                                                 |
+
+The two data endpoints accept exactly `start`, `end`, `min_magnitude`, `limit`
+and `order_by` (see `.scratch/usgs-gateway/spec.md` §2). Anything else is a 422.
 
 ```bash
-uv run axon-takehome
+curl -s 'localhost:8000/v1/events?start=2024-01-01&end=2024-02-01&min_magnitude=7'
+curl -s 'localhost:8000/v1/events/summary?start=2024-01-01&end=2024-02-01'
+curl -s 'localhost:8000/v1/report'
+curl -si 'localhost:8000/v1/events?offset=2' -H 'X-Request-ID: demo-1'   # 422 envelope, echoed ID
 ```
 
-4. Try the sample code from Python
+Every non-2xx response is
+`{"error": {"code", "message", "details", "request_id"}}`, and every response
+carries `X-Request-ID`. `meta.duration_ms` measures the upstream call(s) only.
 
-```python
-from axon_takehome.hello import main
+## Layout
 
-main()
+```text
+src/axon_takehome/
+  app.py            create_app(): wires dependencies (HTTP client, clock, timer, sleep, db path) onto app.state
+  errors.py         ApiError and the handlers that render the error envelope
+  middleware.py     X-Request-ID middleware and the logging filter
+  params.py         EventParams (raw query) -> EventQuery (validated, defaults resolved, upstream mapping)
+  usgs.py           UsgsClient: retries, deadline, upstream -> ApiError mapping; Event model
+  store.py          SQLite: connect(), save_events()
+  routes/           events.py, summary.py, report.py
+  server.py         uvicorn entrypoint
+tests/              one file per module, offline: httpx.MockTransport, fake clock/timer/sleep
+.scratch/usgs-gateway/
+  spec.md           the task, plus observed upstream behavior
+  issues/           the tickets the work was split into
+  reviews/          independent code review findings and their resolutions
+NOTES.md            decisions, AI usage, next steps
+```
+
+## Tests and coverage
+
+```bash
+uv run pytest        # prints the coverage report (term-missing)
+uv run poe all       # format, lint, deptry, pyrefly, pytest
 ```
 
 ## Development
@@ -106,27 +142,6 @@ Two conventions worth keeping:
   `permissions: contents: read` at the top. Note a job-level `permissions:`
   block _replaces_ the workflow-level one rather than extending it, so a job
   needing more must restate the full set.
-
-## Docker
-
-Build an image:
-
-```bash
-docker build --tag axon_takehome:dev .
-```
-
-Run it:
-
-```bash
-docker run --rm -it axon_takehome:dev
-```
-
-## Project structure
-
-- src/axon_takehome/: Your Python package
-- tests/: Pytest test suite
-- pyproject.toml: Project configuration (dependencies, tools, tasks)
-- .github/workflows/: CI pipelines
 
 ## License
 

@@ -19,6 +19,8 @@ RUN uv lock && uv sync --frozen --no-install-project
 # --- Final Stage: Build Application Image ---
 FROM python:3.13-slim-bookworm AS runner
 
+ENV PYTHONPATH=/app/src HOST=0.0.0.0
+
 WORKDIR /app
 
 # Copy the virtual environment from the base stage
