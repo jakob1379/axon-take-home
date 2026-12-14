@@ -1,0 +1,11 @@
+{
+  "name": "axon-local",
+  "owner": { "name": "jakob1379" },
+  "plugins": [
+    {
+      "name": "pyrefly-lsp",
+      "source": "./pyrefly-lsp",
+      "description": "Pyrefly language server from the project's uv environment"
+    }
+  ]
+}

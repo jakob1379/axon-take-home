@@ -1,0 +1,16 @@
+---
+# Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
+_commit: 7b72273
+_src_path: /home/jsg/Documents/jsg/postmodern-python
+description: AXON Networks Python Engineer take-home
+include_direnv: true
+include_dockerfile: true
+include_docs: false
+include_precommit: true
+module_name: axon_takehome
+project_name: axon-takehome
+python_version: '3.13'
+use_commitizen: true
+user_email: jakob1379@gmail.com
+user_full_name: Jakob Stender Guldberg
+user_name: jakob1379

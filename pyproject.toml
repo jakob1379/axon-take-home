@@ -1,0 +1,116 @@
+[project]
+name = "axon_takehome"
+version = "0.1.0"
+description = "AXON Networks Python Engineer take-home"
+readme = "README.md"
+authors = [
+    { name = "Jakob Stender Guldberg", email = "jakob1379@gmail.com" },
+]
+# Public libraries should be more lenient
+# Internal projects can use a narrower compatible-release specifier.
+requires-python = ">=3.13"
+dependencies = [
+]
+
+[build-system]
+# The cap must include the uv that runs the build, otherwise uv can't use its
+# own bundled backend and downloads a uv_build wheel from PyPI instead --
+# a network fetch at release time that buys nothing.
+requires = ["uv_build>=0.8.2,<0.13"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "deptry>=0.0.0",
+    "poethepoet>=0.0.0",
+    "pyrefly>=0.0.0",
+    "pytest>=0.0.0",
+    "pytest-xdist>=0.0.0",
+    "pytest-cov>=0.0.0",
+    "ruff>=0.0.0",
+    "complexipy>=0.0.0",
+    "skylos>=0.0.0",
+    "commitizen>=0.0.0",
+]
+
+[project.scripts]
+# running `axon-takehome` will run the `axon_takehome.hello:main` function
+axon-takehome = "axon_takehome.hello:main"
+
+[tool.deptry]
+known_first_party = ["axon_takehome"]
+
+[tool.poe.tasks]
+# setup
+_setup_commitizen = { cmd = "cz init", help = "Initializes Commitizen configuration." }
+setup = { cmd = "echo 'Project setup complete!'", deps = ["update", "_setup_commitizen"], help = "Performs initial project setup (e.g., initializes commitizen)." }
+# update
+# Hidden update tasks
+_update_python_deps = { cmd = "uv sync --upgrade", help = "Updates Python dependencies using uv." }
+_update_uv_bump = { cmd = "uvx uv-bump", help = "Updates project version using uv-bump." }
+_update_flake = { cmd = "nix flake update", help = "Updates the flake inputs, which pin the dev shell and hook tools." }
+update = { sequence = ["_update_flake", "_update_python_deps", "_update_uv_bump"], help = "Updates the flake inputs, Python dependencies and the project version." }
+# run with eg `uv run poe fmt`
+fmt = { cmd = "ruff format", help = "Formats Python code using Ruff." }
+lint = { cmd = "ruff check --fix", help = "Lints and fixes Python code using Ruff." }
+deps = { cmd = "deptry .", help = "Checks dependency declarations with Deptry." }
+check = { cmd = "pyrefly check", help = "Performs static type checking with Pyrefly." }
+test = { cmd = "pytest", help = "Runs project tests using pytest." }
+# Using sequence to ensure they run in order
+all = { sequence = ["fmt", "lint", "deps", "check", "test"], help = "Runs all development checks: format, lint, dependency check, type check, and tests." }
+clean = { cmd = "uvx pyclean . --debris", help = "Clean up Python cache files and test artifacts using pyclean." }
+"ci:fmt" = { cmd = "ruff format --check", help = "Checks if code is formatted without making changes (for CI)." } # fail if not formatted
+"ci:lint" = { cmd = "ruff check", help = "Lints code without applying fixes (for CI)." }
+"ci:deps" = { cmd = "deptry .", help = "Checks dependency declarations with Deptry (for CI)." }
+
+[tool.pyrefly]
+python-version = "3.13"
+search-path = ["src"]
+
+[tool.pytest.ini_options]
+addopts = "--doctest-modules --numprocesses=auto --cov=src/axon_takehome --cov-report=term-missing"
+testpaths = [
+    "tests",
+    "src", # so --doctest-modules actually reaches the doctests
+]
+
+[tool.ruff]
+# if this is a library, enter the _minimum_ version you
+# want to support.
+target-version = "py313"
+line-length = 80 # use whatever number makes you happy
+
+[tool.ruff.lint]
+# you can see the looong list of rules here:
+# https://docs.astral.sh/ruff/rules/
+# here's a couple to start with
+select = [
+    "A", # warn about shadowing built-ins
+    "E", # style stuff, whitespaces
+    "F", # important pyflakes lints
+    "I", # import sorting
+    "N", # naming
+    "C90", # No overly complex nested logic
+    "S", # flake8-bandit security lints (this is why there's no Bandit hook)
+    "T100", # breakpoints (probably don't want these in prod!)
+]
+
+[tool.ruff.lint.isort]
+# so it knows to group first-party stuff last
+known-first-party = ["axon_takehome"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"] # pytest is built on bare asserts
+
+[tool.tomlsort]
+spaces_indent_inline_array = 4
+sort_first = [
+    "project",
+    "build-system",
+    "dependency-groups",
+    "project.scripts",
+]
+trailing_comma_inline_array = true
+
+[tool.yamlfix]
+line_length = 120

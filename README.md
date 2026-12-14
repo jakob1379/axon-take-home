@@ -1,0 +1,148 @@
+# axon-takehome
+
+AXON Networks Python Engineer take-home
+
+Requires Python 3.13+ and uses uv for environment and dependency management.
+
+## Getting started
+
+1. Install uv (if not already installed)
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+2. Install dependencies
+
+```bash
+uv sync
+```
+
+3. Run the app
+
+```bash
+uv run python -m axon_takehome
+```
+
+If a console script entry point was generated, you can also use:
+
+```bash
+uv run axon-takehome
+```
+
+4. Try the sample code from Python
+
+```python
+from axon_takehome.hello import main
+
+main()
+```
+
+## Development
+
+Common tasks are provided via Poe the Poet:
+
+```bash
+uv run poe fmt     # format with Ruff
+uv run poe lint    # lint with Ruff
+uv run poe deps    # check dependency declarations with Deptry
+uv run poe check   # type-check with Pyrefly
+uv run poe test    # run tests with Pytest
+uv run poe all     # run all the above sequentially
+```
+
+### Nix dev shell
+
+```bash
+nix develop
+```
+
+Gives you `uv` (and anything else you add to `buildInputs`) without installing
+it globally. With direnv, `use flake` in `.envrc` loads it automatically. The
+inputs follow moving branches, so commit the `flake.lock` the first run writes —
+otherwise two checkouts resolve different package sets.
+
+### Git hooks
+
+`nix develop` installs them and writes `.pre-commit-config.yaml` for you — it is
+a symlink into the nix store, so edit the `hooks` block in `flake.nix` instead.
+Run them on everything:
+
+```bash
+nix develop --command pre-commit run --all-files
+```
+
+The default set includes `betterleaks` for secret scanning and `skylos` for
+dead-code detection (pre-push only, it scans `src` and `tests`).
+`nix flake update` moves every hook tool at once.
+
+## CI/CD
+
+GitHub Actions workflows are included for:
+
+- Pull requests (`pr.yml`): formatting, linting, dependency checks, type
+  checking, and tests
+- Security (`security.yml`), on every PR and weekly:
+  - `zizmor` audits the workflows themselves (template injection, credential
+    leakage, cache poisoning, unpinned actions)
+  - `uv audit --locked` checks the locked dependencies against the PyPA advisory
+    database
+  - `trufflehog` sweeps git history and reports only _verified_ live credentials
+- Releases (`release.yml`): PyPI trusted publishing plus an SPDX SBOM attached
+  to the GitHub release
+
+You can find them under .github/workflows in this repository.
+
+**Commit your `uv.lock` before the first push.** Both `pr` and `security` refuse
+to run against an unlocked dependency set — `uv run poe setup` generates the
+lockfile.
+
+Two conventions worth keeping:
+
+- **Actions are pinned to commit SHAs.** Tags are mutable; force-pushing them to
+  a credential stealer is how several 2026 supply-chain attacks worked.
+  Dependabot updates the pins for you.
+- **Permissions are least-privilege.** Every workflow declares
+  `permissions: contents: read` at the top. Note a job-level `permissions:`
+  block _replaces_ the workflow-level one rather than extending it, so a job
+  needing more must restate the full set.
+
+## Docker
+
+Build an image:
+
+```bash
+docker build --tag axon_takehome:dev .
+```
+
+Run it:
+
+```bash
+docker run --rm -it axon_takehome:dev
+```
+
+## Project structure
+
+- src/axon_takehome/: Your Python package
+- tests/: Pytest test suite
+- pyproject.toml: Project configuration (dependencies, tools, tasks)
+- .github/workflows/: CI pipelines
+
+## License
+
+This project is distributed under the terms of the LICENSE file included in this
+repository.
+
+## Origin
+
+This project was generated from the “postmodern-python” Copier template
+maintained by Jakob Stender Guldberg (@jakob1379):
+https://github.com/jakob1379/postmodern-python, which builds on:
+
+- postmodern-python by @carderne: https://github.com/carderne/postmodern-python
+- Article: “Beyond Hypermodern: Python is easy now” —
+  https://rdrn.me/postmodern-python/
+
+This template keeps the same core tooling (uv, Ruff, Deptry, Pyrefly, Pytest)
+with sensible defaults and optional extras (git hooks via git-hooks.nix with
+betterleaks secret scanning, Docker, Zensical).
