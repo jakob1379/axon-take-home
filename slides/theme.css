@@ -10,7 +10,7 @@
   --graphite: #5a6573;
   --accent: #2346d8;
   --accent-tint: #e3e8fb;
-  --sans: "Archivo", "TeX Gyre Heroes", "Liberation Sans", sans-serif;
+  --sans: "Archivo", "Liberation Sans", Arial, sans-serif;
   --mono: "JetBrains Mono", "DejaVu Sans Mono", monospace;
 }
 
@@ -43,7 +43,7 @@ h1 {
   font-variation-settings: "wdth" 78;
   letter-spacing: -0.01em;
   margin: 0 0 36px;
-  max-width: 24ch;
+  max-width: 1080px;
   color: var(--ink);
 }
 
@@ -180,15 +180,15 @@ th.key {
 /* Two columns on a 12-col grid */
 .cols {
   display: grid;
-  grid-template-columns: 7fr 5fr;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
   gap: 56px;
   align-items: start;
 }
 .cols.even {
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 .cols.flip {
-  grid-template-columns: 5fr 7fr;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   gap: 48px;
 }
 
@@ -213,6 +213,11 @@ th.key {
 .box.seam {
   border-color: var(--accent);
   border-style: dashed;
+  padding: 8px 14px;
+}
+.box.seam b {
+  display: inline;
+  margin-right: 8px;
 }
 .box.ext {
   background: transparent;
@@ -284,9 +289,9 @@ section.title h1 {
 section.title .trace {
   position: absolute;
   left: 0;
-  top: 110px;
+  top: 28px;
   width: 1280px;
-  height: 260px;
+  height: 190px;
 }
 
 /* Pending placeholder */
@@ -320,4 +325,63 @@ section.hl-2-3 th:nth-child(3),
 section.hl-4 th:nth-child(4) {
   color: var(--accent);
   border-bottom-color: var(--accent);
+}
+
+.prose-sm p { font-size: 22px; }
+table + p { margin-top: 16px; }
+
+/* Two outcomes under a pipeline */
+.branches {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  margin: 16px 0 20px;
+  padding-top: 14px;
+  border-top: 2px dashed var(--accent);
+}
+
+/* Syntax highlighting (highlight.js classes emitted by Marp) */
+.hljs-keyword,
+.hljs-meta .hljs-keyword {
+  color: var(--accent);
+  font-weight: 600;
+}
+.hljs-string {
+  color: #0f7a4a;
+}
+.hljs-number,
+.hljs-literal {
+  color: #b3541e;
+}
+.hljs-comment {
+  color: var(--graphite);
+  font-style: italic;
+}
+.hljs-attr,
+.hljs-title {
+  color: #6b3fa0;
+}
+.hljs-built_in {
+  color: #0b6e80;
+}
+.hljs-punctuation {
+  color: var(--graphite);
+}
+
+/* Slides where a code block shares the row with text */
+section.code-wide .cols {
+  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  gap: 40px;
+}
+section.code-wide pre,
+section.code-tight pre {
+  font-size: 15px;
+  padding: 18px 18px;
+}
+
+p.small {
+  max-width: none;
+}
+.flow + table {
+  margin-top: 24px;
 }

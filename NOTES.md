@@ -2,18 +2,21 @@
 
 ## Approach
 
-1. **The spec first.** I turned the PDF into `.scratch/usgs-gateway/spec.md`,
-   then probed the live API once. Probing found four behaviours the brief does
-   not mention (see spec §1, "Observed upstream behavior"). The client handles
-   them, and the tests still follow the brief's error table.
-2. **Seven tickets, run in waves.** Each ticket has "done when" checkboxes. The
-   waves were 01 → 02 ‖ 03 → 04 → 05 ‖ 06 → 07. Every file has one owner, so
-   parallel agents never edit the same file (`docs/agents/parallel-work.md`).
-3. **A gate between waves.** Format, lint, deptry, pyrefly and pytest on the
-   combined checkout before the next wave starts.
-4. **An independent review by a different model** (Gemini) after each wave. Each
-   finding was accepted or rejected with a reason
-   (`.scratch/usgs-gateway/reviews/`).
+1. **The spec first.** I turned the brief into a working spec, then probed the
+   live API once. Probing found behaviours the brief does not mention (see
+   "Upstream behaviour found by probing" below). The client handles them, and
+   the tests still follow the brief's error table.
+2. **Small, isolated units of work.** The spec was split into eight scoped tasks
+   with explicit acceptance checks and non-overlapping file ownership, built in
+   dependency order: app skeleton, then parameters and USGS client, then
+   `/v1/events` and SQLite store, then `/v1/events/summary` and `/v1/report`,
+   then documentation.
+3. **A quality gate between stages.** Ruff format and lint, deptry, pyrefly, and
+   pytest (with an 80% coverage floor) had to pass on the combined checkout
+   before the next stage started.
+4. **Independent review.** Each stage was reviewed independently (see AI usage).
+   Every finding was accepted or rejected with a recorded reason; the rejected
+   one is under Decisions.
 5. **Minimal scope.** I built the smallest code that meets the contract, and
    wrote structural issues down below instead of coding around them.
 
@@ -44,10 +47,56 @@ code.
 - **The request ID lives in a `ContextVar` that is never reset.** An outside
   review suggested resetting it in `finally`; I rejected that. Each request is
   its own asyncio task with a copied context, so nothing leaks, and a reset
-  would drop the ID from uvicorn's access log (written after the app returns)
-  and from the 500 handler (which runs outside the middleware).
+  would drop the ID from the 500 handler and from the logged traceback of an
+  unhandled exception, which both run outside the middleware.
+- **Logs are one logfmt line per request on stdout.** The middleware writes
+  `method= path= status= duration_ms=` with the request ID, for every response
+  including unhandled 500s, so uvicorn's own access log is turned off. Every 5xx
+  `ApiError` also logs `code= status= message=` at WARNING, so an operator can
+  see why a 502 happened. The logged path is percent-encoded, so a crafted URL
+  cannot forge a log line or a `status=` field. Stdlib `logging` only;
+  shipping the logs is the platform's job.
+- **`observability/` is a local demo stack, not deployment config.** Alloy tails
+  the gateway container's stdout into Loki, and a provisioned Grafana dashboard
+  shows request rate by status, p50/p95/p99 latency by path, upstream errors by
+  code, and warning and error lines. Image tags are pinned. Grafana runs with
+  anonymous admin and Alloy mounts the Docker socket, both acceptable on a
+  laptop only.
 - **Request IDs** are accepted only if they match `[A-Za-z0-9._-]{1,128}`, to
   prevent log injection. Anything else is replaced with a uuid4.
+- **Two test layers.** Module tests (`tests/test_*.py`) cover each component.
+  Contract tests (`tests/contract/`) were written blind from the spec and an
+  interface sheet, by a different model family (see AI usage), so a
+  misunderstanding shared by the code and its own tests shows up as a contract
+  failure. Upstream is always `httpx.MockTransport`; the live API is never
+  called in tests. The suite has 123 tests (76 module, 47 contract) at 97%
+  coverage; coverage below 80% fails the run.
+- **Bad upstream data is a 502, never a 500.** A body that does not decode or
+  parse (bad gzip, malformed JSON, a time out of range) maps to
+  `upstream_protocol_error`. Redirects are not followed, so `TooManyRedirects`
+  cannot occur and is not handled.
+- **Years outside 2..9998 are rejected with 422.** Python's `datetime` fails at
+  the edges of its range; a tighter floor such as 1900 would reject real
+  historical USGS events.
+- **The report SQL and its response models live in `store.py`**, so
+  `routes/report.py` is only the router.
+
+## Upstream behaviour found by probing
+
+Checked once against the live API (version 2.9.0) before writing the client:
+
+- **No matches** comes back as 200 with `"features": []`, not the 204 the brief
+  describes. Both give the same empty result.
+- **A bad request with `jsonerror=true`** comes back as HTTP **200** with
+  `metadata.status: 400` and the reason in `metadata.error`. A client that
+  checks only the HTTP status reads that as "no matches", so the client maps a
+  FeatureCollection whose `metadata.status` is 400 or more to that status.
+- **The success content type** is `application/json`, not
+  `application/geo+json`, so the client parses the body and ignores the header.
+- **A plain-text 400** starts with `Error 400: Bad Request` and then the reason
+  (e.g. `Bad limit value "20001"`). The reason goes into `error.details`.
+- **`/count` applies `limit` and switches to JSON with `format=geojson`**; see
+  Decisions.
 
 ## Known structural issues
 
@@ -57,9 +106,6 @@ code minimal.
 - **The summary makes two upstream requests that can disagree.** `/count` and
   `/query` are separate calls, so an event arriving between them can give
   `total: 0` with a non-null `largest`.
-- **Store reads and writes live in different places.** Writes are in `store.py`;
-  the report's SQL is in `routes/report.py`. A second reader should move the
-  reads into `store.py`.
 - **Every store call opens a new SQLite connection** and runs
   `CREATE TABLE IF NOT EXISTS`. A connection opened once in the lifespan would
   be the upgrade. There are no indexes on `time` or `magnitude`.
@@ -69,15 +115,58 @@ code minimal.
   can make the totals and the bands disagree. An explicit read transaction would
   fix it.
 - **A database failure is a generic 500 `internal_error`.** It is in the
-  envelope, but it has no specific code and no test.
+  envelope, but it has no specific code and no test. User testing with a
+  read-only working directory confirmed it: `/v1/events` fetched from USGS,
+  failed to store, and returned 500, so the fetched data was lost.
+- **`/v1/events` does not say when results are cut off by `limit`.** `count` is
+  the number returned. A user asked for 2024-Q1 events with magnitude 6 or more
+  and got 20, where the summary said 24.
+- **The report counts what is stored, not what was summarised.** The summary
+  stores only the largest event, so a summary total of 623 sits next to a report
+  total of 1. This follows the brief but surprised users.
+- **The OpenAPI schema documents FastAPI's default 422 body**, not our error
+  envelope, and the parameters have no descriptions (date format, 90-day
+  window).
+- **A repeated known parameter is accepted** (`min_magnitude=1&min_magnitude=2`
+  uses the last value), while unknown parameters are rejected. `/v1/report`
+  accepts unknown parameters. A trailing slash gives a 307 redirect, not an
+  error.
 - **Test fixtures are copied** between `test_events.py` and `test_summary.py`;
   they belong in `tests/conftest.py`.
 - **`meta.duration_ms`** covers one upstream call on `/v1/events` and two on
-  `/v1/events/summary`. It never includes the SQLite write.
+  `/v1/events/summary`.
 - **Running pytest concurrently in one checkout corrupts the coverage report**
   (shared `.coverage` file). Set `COVERAGE_FILE` per run in CI.
+- **The summary echoes `limit` and `order_by`** in `query` even though it does
+  not use them: it always asks for the single largest event.
+- **The summary runs `/count` and `/query` with `asyncio.gather`**, so it takes
+  as long as the slower call, within one deadline. If one call fails, `gather`
+  raises at once but lets the other finish in the background (`TaskGroup` would
+  cancel it). That call is bounded by its own deadline, so `gather` is the
+  simpler choice.
+- **The observability stack was checked offline only**: `docker compose config`,
+  JSON and YAML parsing, and the LogQL regexes against sample log lines. Alloy's
+  config, Loki's default config and the dashboard queries have not run against
+  live containers in this environment.
+- **A request cancelled mid-flight would be logged as `status=500`**, because
+  the access line is written in a `finally` that only sees a status once a
+  response exists. Untested: it depends on whether the server cancels the
+  request when the client disconnects.
+- **The error log's `message="..."` is not escaped.** All current messages are
+  fixed strings without quotes, so the logfmt stays valid today.
 - **Starlette warns that `TestClient` on `httpx` is deprecated** in favour of
   `httpx2`.
+
+## Tested as a user
+
+Besides the test suite, the service was run and used from the outside in three
+scripted sessions that used only the README and the API docs: a first-time user
+following the README, an integrator trying to break the error contract (about 80
+requests: bad dates, NaN, huge limits, odd request IDs, wrong methods), and an
+operator testing persistence, restarts, an upstream outage and concurrent
+requests. No bad input produced a 5xx. An upstream outage gave a 502 envelope in
+about 1.5 s. Data survived restarts without double counting. The findings are
+under Known structural issues.
 
 ## What I would do with more time
 
@@ -89,23 +178,36 @@ code minimal.
 
 ## AI usage
 
-AI work runs in [T3 Code](https://github.com/pingdotgg/t3code), a GUI for coding
-agents, driving Claude Code (Claude Opus 5.5). "Claude Code" in the table below
-means that setup.
+AI work ran in [T3 Code](https://github.com/pingdotgg/t3code) driving Claude
+Code (Claude Opus 5.5), with Gemini 4 Neon (medium) used for independent code
+reviews and blind contract tests. "Claude Code" in the table below means that
+setup. Every change was checked against `uv run poe all` (Ruff format and lint,
+deptry, pyrefly, pytest with an 80% coverage floor) and reviewed before
+proceeding.
 
-| Part                                                                                               | AI-assisted or manual                                                                                     | Tool                                   | Notes                                                                                       |
-| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Project scaffold (`flake.nix`, `pyproject.toml`, CI, tooling)                                      | Generated from my own copier template [postmodern-python](https://github.com/jakob1379/postmodern-python) | copier                                 | Set up before the task arrived                                                              |
-| Agent config (`AGENTS.md`, `docs/agents/`)                                                         | AI-assisted                                                                                               | Claude Code                            | Set up before the task arrived                                                              |
-| Task PDF → `.scratch/usgs-gateway/spec.md` + tickets                                               | AI-assisted                                                                                               | Claude Code                            | Transcribed from the PDF, split into 7 tickets, reviewed by me                              |
-| Agent guidelines (`docs/agents/parallel-work.md`)                                                  | AI-assisted                                                                                               | Claude Code                            | Waves, file ownership, subagent brief                                                       |
-| Upstream probe (spec §1 "Observed upstream behavior")                                              | AI-assisted                                                                                               | Claude Code                            | curl against live USGS; found `/count` honours `limit`, `jsonerror` 400 arrives as HTTP 200 |
-| Ticket 01: app skeleton (`app.py`, `errors.py`, `middleware.py`, `server.py`, `tests/test_app.py`) | AI-assisted                                                                                               | Claude Code subagent                   | From ticket + coordinator brief                                                             |
-| Ticket 02: query params (`params.py`, `tests/test_params.py`)                                      | AI-assisted                                                                                               | Claude Code subagent                   | Coordinator switched `EventQuery` to a pydantic BaseModel                                   |
-| Code review queue (`.scratch/usgs-gateway/reviews/`)                                               | AI-assisted                                                                                               | Gemini 4 Neon (medium) via T3 Code     | Independent reviewer, different model                                                       |
-| Ticket 03: USGS client (`usgs.py`, `tests/test_usgs_client.py`)                                    | AI-assisted                                                                                               | Claude Code subagent                   | Cut to minimal scope on my instruction                                                      |
-| Ticket 04: `/v1/events` + SQLite store (`routes/events.py`, `store.py`, `tests/test_events.py`)    | AI-assisted                                                                                               | Claude Code subagent                   | Coordinator removed the duplicate `EventQuery.echo()`                                       |
-| Ticket 05: `/v1/events/summary` (`routes/summary.py`, `tests/test_summary.py`)                     | AI-assisted                                                                                               | Claude Code subagent                   | Coordinator merged the duplicated time serializer into `usgs.UtcMillis`                     |
-| Ticket 06: `/v1/report` (`routes/report.py`, `tests/test_report.py`)                               | AI-assisted                                                                                               | Claude Code subagent                   | Band names and half-open band edges were AI choices                                         |
-| README rewrite                                                                                     | AI-assisted                                                                                               | Claude Code                            | Run, endpoints, layout, tests                                                               |
-| Slide deck (`slides/`)                                                                             | AI-assisted                                                                                               | Claude Code (separate Opus 5.5 thread) | Built in passes from NOTES, tickets, reviews and test output                                |
+| Part                                                                                                                                                                                                                                                  | AI-assisted or manual                                                                                     | Tool                                                | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Project scaffold (`flake.nix`, `pyproject.toml`, CI, tooling)                                                                                                                                                                                         | Generated from my own copier template [postmodern-python](https://github.com/jakob1379/postmodern-python) | copier                                              | Set up before the task arrived                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Local AI tool configuration                                                                                                                                                                                                                           | AI-assisted                                                                                               | Claude Code                                         | Set up before the task arrived; not included in the submission                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Working spec and task breakdown                                                                                                                                                                                                                       | AI-assisted                                                                                               | Claude Code                                         | Transcribed from the task PDF, split into 8 scoped tasks; not included in the submission (the brief is confidential)                                                                                                                                                                                                                                                                                                                                                   |
+| Working conventions (task scoping and file ownership)                                                                                                                                                                                                 | AI-assisted                                                                                               | Claude Code                                         | Stage ordering and non-overlapping file ownership rules; not included in the submission                                                                                                                                                                                                                                                                                                                                                                                |
+| Upstream probe (live USGS API)                                                                                                                                                                                                                        | AI-assisted                                                                                               | Claude Code                                         | `curl` against live USGS; found `/count` honours `limit` and `jsonerror` 400 arrives as HTTP 200                                                                                                                                                                                                                                                                                                                                                                       |
+| App skeleton (`app.py`, `errors.py`, `middleware.py`, `server.py`, `tests/test_app.py`)                                                                                                                                                               | AI-assisted                                                                                               | Claude Code                                         | Built from the spec and task scope                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Query parameters (`params.py`, `tests/test_params.py`)                                                                                                                                                                                                | AI-assisted                                                                                               | Claude Code                                         | `EventQuery` switched to a pydantic `BaseModel` during integration                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Code reviews                                                                                                                                                                                                                                          | AI-assisted                                                                                               | Gemini 4 Neon (medium) via T3 Code                  | Independent review by a different model family; raw review notes are not included in the submission, outcomes are summarised in this file                                                                                                                                                                                                                                                                                                                              |
+| USGS client (`usgs.py`, `tests/test_usgs_client.py`)                                                                                                                                                                                                  | AI-assisted                                                                                               | Claude Code                                         | Cut to minimal scope on my instruction                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `/v1/events` + SQLite store (`routes/events.py`, `store.py`, `tests/test_events.py`)                                                                                                                                                                  | AI-assisted                                                                                               | Claude Code                                         | Duplicate `EventQuery.echo()` removed during integration                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `/v1/events/summary` (`routes/summary.py`, `tests/test_summary.py`)                                                                                                                                                                                   | AI-assisted                                                                                               | Claude Code                                         | Duplicated time serializer merged into `usgs.UtcMillis` during integration                                                                                                                                                                                                                                                                                                                                                                                             |
+| `/v1/report` (`routes/report.py`, `tests/test_report.py`)                                                                                                                                                                                             | AI-assisted                                                                                               | Claude Code                                         | Band names and half-open band edges were AI choices                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| README rewrite                                                                                                                                                                                                                                        | AI-assisted                                                                                               | Claude Code                                         | Run, endpoints, layout, tests                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Slide deck (`slides/`)                                                                                                                                                                                                                                | AI-assisted                                                                                               | Claude Code (Claude Opus 5.5)                       | Built in passes from `NOTES.md`, review outcomes, and test output                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Blind contract tests (`tests/contract/test_contract.py`)                                                                                                                                                                                              | AI-assisted, cross-family                                                                                 | Gemini 4 Neon (medium) via T3 Code                  | Written from the spec and an interface sheet only, in a checkout without the implementation. 18 tests (33 cases) passed on the first run against the Claude-written code and cover 92% on their own (91.6% on the final code). Mutation check: 3 contract bugs planted in a copy of the code (`/count` receiving `limit`; upstream 404 mapped to 502; upstream 204 on `/query` unhandled) were each caught. Only edit after landing: `ruff format` and one line split. |
+| Packaging, config, and review fixes: `Dockerfile` (PYTHONPATH/HOST, install from `uv.lock`), `.dockerignore`, `.gitignore`, `pyproject.toml` (coverage minimum, deptry cleanup), `__main__` guard, review fixes in `params.py`/`usgs.py`/`summary.py` | AI-assisted                                                                                               | Claude Code                                         | Tracked against review resolutions                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Code-health cleanup (`src/`, `tests/`)                                                                                                                                                                                                                | AI-assisted                                                                                               | Claude Code (desloppify scan), Gemini 4 Neon review | Applied in cycles: report models moved into `store.py`; bad upstream data, `DecodingError` and connect errors mapped to 502; year bounds; plain-text 400 reason trimmed; duplicate test routes removed. Each change passed `uv run poe all`; Gemini reviewed the final batch. Scan output not included in the submission                                                                                                                                               |
+| Quality review proposals                                                                                                                                                                                                                              | AI-assisted                                                                                               | Claude Code                                         | Proposals only; each was accepted or rejected individually; not included in the submission                                                                                                                                                                                                                                                                                                                                                                             |
+| User testing of the running service                                                                                                                                                                                                                   | AI-assisted                                                                                               | Claude Haiku 5.5 agents                             | Three scripted sessions against a frozen copy of the code, README and API docs only; see Tested as a user                                                                                                                                                                                                                                                                                                                                                              |
+| Request and error logging (`middleware.py`, `errors.py`, `server.py`, `tests/test_app.py`)                                                                                                                                                            | AI-assisted                                                                                               | Claude Code                                         | Built against a written interface sheet; 3 module tests                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Blind logging tests (`tests/contract/test_logging.py`)                                                                                                                                                                                                | AI-assisted, cross-family                                                                                 | Gemini 4 Neon (medium) via T3 Code                  | Written from the same interface sheet in a checkout without the feature: 12 of 14 failed there, all on missing log records; 14 of 14 pass against the implementation. Not edited after landing                                                                                                                                                                                                                                                                         |
+| Observability stack (`observability/`, README section)                                                                                                                                                                                                | AI-assisted                                                                                               | Claude Code                                         | Image tags looked up on Docker Hub; validated offline only (see Known structural issues)                                                                                                                                                                                                                                                                                                                                                                               |
+
+**Written by hand:** _(author to fill in: what you wrote or rewrote yourself)._

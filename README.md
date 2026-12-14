@@ -11,7 +11,6 @@ Requires Python 3.13+ and [uv](https://docs.astral.sh/uv/).
 ## Run
 
 ```bash
-uv sync
 uv run axon-takehome            # http://127.0.0.1:8000, set HOST/PORT to change
 ```
 
@@ -33,8 +32,11 @@ Events are stored in `axon_takehome.sqlite3` in the working directory.
 | `GET /v1/report`         | Aggregates over everything stored. No upstream calls.                                       |
 | `GET /healthz`           | `{"status": "ok"}`. No I/O.                                                                 |
 
+`count` in `/v1/events` is the number of events returned (at most `limit`), not
+the number that match; `/v1/events/summary` gives the total.
+
 The two data endpoints accept exactly `start`, `end`, `min_magnitude`, `limit`
-and `order_by` (see `.scratch/usgs-gateway/spec.md` §2). Anything else is a 422.
+and `order_by` (rules in `src/axon_takehome/params.py`). Anything else is a 422.
 
 ```bash
 curl -s 'localhost:8000/v1/events?start=2024-01-01&end=2024-02-01&min_magnitude=7'
@@ -43,31 +45,54 @@ curl -s 'localhost:8000/v1/report'
 curl -si 'localhost:8000/v1/events?offset=2' -H 'X-Request-ID: demo-1'   # 422 envelope, echoed ID
 ```
 
-Every non-2xx response is
+API docs come from FastAPI: Swagger UI at [`/docs`](http://127.0.0.1:8000/docs),
+ReDoc at [`/redoc`](http://127.0.0.1:8000/redoc), and the schema at
+[`/openapi.json`](http://127.0.0.1:8000/openapi.json).
+
+Every 4xx and 5xx response is
 `{"error": {"code", "message", "details", "request_id"}}`, and every response
 carries `X-Request-ID`. `meta.duration_ms` measures the upstream call(s) only.
+
+## Observability
+
+The service logs to stdout. `observability/` runs it next to Grafana Alloy,
+which reads the gateway container's logs through the Docker socket and ships
+them to Loki; Grafana shows them.
+
+```bash
+docker compose -f observability/docker-compose.yml up --build
+```
+
+Dashboard: <http://localhost:3000/d/gateway> (requests/s by status, p50/p95/p99
+latency by path, upstream errors by code, warning and error lines). Example
+LogQL: `{service="gateway"} |= "axon_takehome.errors"`.
+
+Local demos only: Grafana gives anonymous users the Admin role, and Alloy mounts
+the Docker socket.
 
 ## Layout
 
 ```text
 src/axon_takehome/
   app.py            create_app(): wires dependencies (HTTP client, clock, timer, sleep, db path) onto app.state
-  errors.py         ApiError and the handlers that render the error envelope
-  middleware.py     X-Request-ID middleware and the logging filter
+  errors.py         ApiError, the handlers that render the error envelope, the 5xx warning log
+  middleware.py     X-Request-ID middleware, the per-request access log line, the logging filter
   params.py         EventParams (raw query) -> EventQuery (validated, defaults resolved, upstream mapping)
   usgs.py           UsgsClient: retries, deadline, upstream -> ApiError mapping; Event model
-  store.py          SQLite: connect(), save_events()
+  store.py          SQLite: save_events(), read_report() and the report models
   routes/           events.py, summary.py, report.py
-  server.py         uvicorn entrypoint
-tests/              one file per module, offline: httpx.MockTransport, fake clock/timer/sleep
-.scratch/usgs-gateway/
-  spec.md           the task, plus observed upstream behavior
-  issues/           the tickets the work was split into
-  reviews/          independent code review findings and their resolutions
+  server.py         uvicorn entrypoint and log format
+tests/              module tests, offline: httpx.MockTransport, fake clock/timer/sleep
+  contract/         blind tests written from the spec and an interface sheet, by a different model family
+observability/      local log demo: Docker Compose with Alloy, Loki and Grafana
+slides/             presentation deck (Marp)
 NOTES.md            decisions, AI usage, next steps
 ```
 
 ## Tests and coverage
+
+123 tests (76 module, 47 contract), all offline, at 97% line coverage. The run
+fails below 80%.
 
 ```bash
 uv run pytest        # prints the coverage report (term-missing)
@@ -159,5 +184,5 @@ https://github.com/jakob1379/postmodern-python, which builds on:
   https://rdrn.me/postmodern-python/
 
 This template keeps the same core tooling (uv, Ruff, Deptry, Pyrefly, Pytest)
-with sensible defaults and optional extras (git hooks via git-hooks.nix with
-betterleaks secret scanning, Docker, Zensical).
+with its defaults and optional extras (git hooks via git-hooks.nix with
+betterleaks secret scanning, Docker).

@@ -18,27 +18,29 @@ footer: USGS gateway, AXON Networks take-home
 
 # A small gateway that checks USGS instead of trusting it
 
-<p class="lead">FastAPI in front of the USGS earthquake API. A three-hour take-home for AXON Networks.</p>
+<p class="lead">This FastAPI service sits in front of the USGS earthquake API. It is a three-hour take-home for AXON Networks.</p>
 
 <p class="small">Jakob Stender Guldberg</p>
 
 <!--
-This is a small FastAPI gateway in front of the public USGS earthquake API, built in a three-hour time box.
-The title is the thesis: the most useful hour went into checking what the live API really does, not only what the brief says.
-I will go task, approach, design, the error contract, what probing found, then review, tests and gaps.
+This FastAPI gateway sits in front of the public USGS earthquake API, and I built it in a three-hour time box.
+The title states my thesis. I spent the most useful hour checking what live USGS returns, not only what the brief says.
+I will cover the task, my approach, the design, the error contract, and what the USGS probe found. Then I will show the review, the tests, and the open gaps.
 -->
 
 ---
 
-# Four endpoints and one error shape that never changes
+<!-- _class: code-tight -->
+
+# Four endpoints share one error shape that never changes
 
 <div class="cols">
 <div>
 
-- `GET /v1/events`: earthquakes for five filters, saved
-- `GET /v1/events/summary`: total plus the largest event
-- `GET /v1/report`: aggregates from the datastore only
-- `GET /healthz`: no I/O
+- `GET /v1/events` fetches earthquakes for five filters and saves them
+- `GET /v1/events/summary` returns the total count and the largest event
+- `GET /v1/report` computes aggregates from the datastore alone
+- `GET /healthz` responds with no I/O
 
 </div>
 <div>
@@ -54,104 +56,105 @@ I will go task, approach, design, the error contract, what probing found, then r
 }
 ```
 
-<p class="small">Every non-2xx response has exactly this shape.</p>
+<p class="small">Every 4xx and 5xx response has exactly this shape.</p>
 
 </div>
 </div>
 
 <!--
-The brief asks for a gateway: validate a narrow set of parameters, translate them to USGS names, and store what comes back.
-The grading weight is on structure and error handling, not feature count, and the brief says do not gold-plate.
-The fixed point is the right-hand side: every failure, ours or upstream, comes out in this one envelope with a request ID.
+The brief asks for a small gateway. The service must check a narrow set of parameters, map those parameters to USGS names, and store the results.
+Grading weighs structure and error handling over feature count, and the brief warns against extra features.
+The envelope on the right is the fixed contract. Every failure, whether from our gateway or from USGS, uses this shape and includes a request ID.
 -->
 
 ---
 
-# Spec, tickets, then parallel waves behind a gate
+# Eight scoped tasks ran in gated stages from one spec
 
 <div class="flow">
-  <div class="box"><b>Spec</b><span>PDF transcribed, upstream probed</span></div>
+  <div class="box"><b>Spec</b><span>transcribe the PDF and probe USGS</span></div>
   <div class="arrow">›</div>
-  <div class="box"><b>7 tickets</b><span>each with “done when” checks</span></div>
+  <div class="box"><b>8 tasks</b><span>each has “done when” checks</span></div>
   <div class="arrow">›</div>
-  <div class="box hot"><b>Waves</b><span>one subagent per ticket, one owner per file</span></div>
+  <div class="box hot"><b>Stages</b><span>dependency order, one owner per file</span></div>
   <div class="arrow">›</div>
-  <div class="box"><b>Review</b><span>a different model (Gemini)</span></div>
+  <div class="box"><b>Review</b><span>independent review on every stage</span></div>
   <div class="arrow">›</div>
-  <div class="box"><b>Gate</b><span><code>uv run poe all</code> green, diff shown to me</span></div>
+  <div class="box"><b>Gate</b><span><code>uv run poe all</code> passes and I read the diff</span></div>
 </div>
 
-<br>
+| Stage | Tasks                 | Why this order                                                      |
+| ---- | ---------------------- | ------------------------------------------------------------------- |
+| 1    | 01 skeleton            | every later task imports this base                                  |
+| 2    | 02 params ‖ 03 client  | the two tasks meet only at the USGS parameter dict                  |
+| 3    | 04 events + store      | this task combines tasks 02 and 03                                  |
+| 4    | 05 summary ‖ 06 report | both touch `store.py` only, because summary writes and report reads |
+| 5    | 07 docs                | README and NOTES updated after code                                 |
 
-| Wave | Tickets                | Why together                                      |
-| ---- | ---------------------- | ------------------------------------------------- |
-| 1    | 01 skeleton            | every later ticket imports it                     |
-| 2    | 02 params ‖ 03 client  | they meet only at the upstream param dict         |
-| 3    | 04 events + store      | combines 02 and 03                                |
-| 4    | 05 summary ‖ 06 report | both read the store, neither writes for the other |
-| 5    | 07 docs                | coordinator owns README and NOTES                 |
+<p class="small">After stage 4, a code-health scan and quality review proposed fixes; I accepted or rejected each one.</p>
 
 <!--
-I wrote the spec first, then split it into seven tickets with explicit done-when checkboxes.
-Tickets ran in waves of parallel subagents; inside a wave no two tickets own the same file, so there are no merge fights.
-Each wave went to an independent reviewer on a different model, and nothing moved on until format, lint, deptry, pyrefly and pytest were green and I had seen the diff.
+I wrote the spec first and probed live USGS. Then I split the spec into eight scoped tasks with clear done-when checks. The eighth task, a README rewrite, ran last.
+The tasks ran in dependency stages. Inside each stage, no two tasks touch the same file, so edits stayed isolated.
+After each stage, an independent review checked the diff. The next stage waited until format, lint, deptry, pyrefly, and pytest passed and I read the diff.
+I kept the code minimal. When I found a structural issue, I logged that issue in NOTES instead of adding extra code. After stage 4, I ran a code-health scan and a quality review. Both only proposed fixes, and I accepted or rejected each one.
 -->
 
 ---
 
-# Every side effect comes in through `create_app()`, so tests inject fakes
+# `create_app()` injects every side effect, so tests use fakes
 
 <div class="cols even" style="grid-template-columns: 4fr 8fr; gap: 40px;">
-<div style="display:flex; flex-direction:column; gap:10px;">
+<div style="display:flex; flex-direction:column; gap:8px;">
   <div class="small" style="margin-bottom:2px;">Seams on <code>app.state</code></div>
-  <div class="box seam"><b>http_client</b><span>httpx.AsyncClient, MockTransport in tests</span></div>
-  <div class="box seam"><b>clock</b><span>defaults for start and end</span></div>
-  <div class="box seam"><b>timer</b><span>duration_ms and the deadline</span></div>
-  <div class="box seam"><b>sleep</b><span>retry backoff</span></div>
-  <div class="box seam"><b>db_path</b><span>SQLite file, tmp_path in tests</span></div>
+  <div class="box seam"><b>http_client</b><span>httpx.AsyncClient (MockTransport in tests)</span></div>
+  <div class="box seam"><b>clock</b><span>sets default start and end</span></div>
+  <div class="box seam"><b>timer</b><span>measures duration_ms and deadline</span></div>
+  <div class="box seam"><b>sleep</b><span>controls retry backoff</span></div>
+  <div class="box seam"><b>db_path</b><span>SQLite file (tmp_path in tests)</span></div>
 </div>
 <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; align-content:start;">
-  <div class="box"><b>middleware.py</b><span>X-Request-ID in, out, and in logs</span></div>
-  <div class="box"><b>errors.py</b><span>ApiError and the envelope handlers</span></div>
-  <div class="box"><b>params.py</b><span>EventParams → EventQuery</span></div>
-  <div class="box hot"><b>usgs.py</b><span>UsgsClient: retries, deadline, error mapping</span></div>
-  <div class="box"><b>routes/</b><span>events, summary, report</span></div>
-  <div class="box"><b>store.py</b><span>stdlib sqlite3, upsert by id</span></div>
-  <div class="box ext"><b>USGS fdsnws/event/1</b><span>/query and /count</span></div>
-  <div class="box ext"><b>axon_takehome.sqlite3</b><span>one events table</span></div>
+  <div class="box"><b>middleware.py</b><span>reads and echoes X-Request-ID, logs each request</span></div>
+  <div class="box"><b>errors.py</b><span>defines ApiError and the envelope handlers</span></div>
+  <div class="box"><b>params.py</b><span>maps EventParams to EventQuery</span></div>
+  <div class="box hot"><b>usgs.py</b><span>UsgsClient handles retries, deadline, and errors</span></div>
+  <div class="box"><b>routes/</b><span>events, summary, and report endpoints</span></div>
+  <div class="box"><b>store.py</b><span>upserts by id and runs the report SQL</span></div>
+  <div class="box ext"><b>USGS fdsnws/event/1</b><span>/query and /count endpoints</span></div>
+  <div class="box ext"><b>axon_takehome.sqlite3</b><span>stores one events table</span></div>
 </div>
 </div>
 
 <!--
-The app factory takes five things: the HTTP client, a wall clock, a monotonic timer, a sleep function, and the database path.
-Those five are the only ways the code touches the outside world, so tests swap each one for a fake and stay offline and instant.
-The interesting module is usgs.py: all upstream knowledge lives there, and routes never see an httpx response.
+The app factory accepts five dependencies: the HTTP client, a wall clock, a monotonic timer, a sleep function, and the database path.
+Those five seams are the only boundary to the outside world. Tests replace each seam with a fake, so the test suite stays offline and instant.
+The key module is usgs.py. All USGS knowledge lives in usgs.py, so the routes never see an httpx response.
 -->
 
 ---
 
-# A request to `/v1/events` passes five steps, and any failure leaves by one door
+# Each `/v1/events` request runs five steps, and every error uses one handler
 
 <div class="flow">
-  <div class="box"><b>Request ID</b><span>accept a safe X-Request-ID or make one</span></div>
+  <div class="box"><b>Request ID</b><span>accept a safe X-Request-ID or create one</span></div>
   <div class="arrow">›</div>
-  <div class="box"><b>Validate</b><span>extra="forbid", defaults from clock, window ≤ 90 d</span></div>
+  <div class="box"><b>Check params</b><span>extra="forbid", clock defaults, window ≤ 90 d</span></div>
   <div class="arrow">›</div>
   <div class="box hot"><b>Fetch</b><span>format=geojson, 3 attempts, 10 s deadline</span></div>
   <div class="arrow">›</div>
-  <div class="box"><b>Map</b><span>lon, lat, depth; epoch ms → ISO UTC</span></div>
+  <div class="box"><b>Map</b><span>read lon, lat, depth and convert epoch ms to ISO UTC</span></div>
   <div class="arrow">›</div>
-  <div class="box"><b>Store, reply</b><span>upsert in a thread, echo the query</span></div>
+  <div class="box"><b>Store and reply</b><span>upsert off the event loop and echo the query</span></div>
 </div>
 
 <div class="rail">
-<b class="accent">Error rail.</b> A validation error or an <code>ApiError</code> from any step goes to one handler in <code>errors.py</code> and becomes the envelope, with the same request ID as the header. Nothing is stored when the upstream call fails.
+<b class="accent">Error rail.</b> Any validation error or <code>ApiError</code> goes to one handler in <code>errors.py</code>. That handler returns the error envelope with the same request ID as the response header. When the USGS call fails, the gateway stores nothing.
 </div>
 
 <!--
-Walk it left to right. Unknown parameters such as offset, format or nodata are rejected before anything reaches USGS.
-The client always adds format=geojson, retries 429 and 5xx with 0.5 then 1 second backoff, and gives up at a 10 second deadline.
-Every failure is raised as an ApiError and rendered by one handler, so there is exactly one place that builds an error response.
+Follow the request from left to right. The gateway rejects unknown parameters such as offset, format, or nodata before any call reaches USGS. Years outside 2 to 9998 are also a 422, because Python's datetime fails at the edges of its range.
+The USGS client always adds format=geojson and retries 429, 5xx, or a failed connection after 0.5 seconds and then 1 second. The client stops at a 10-second deadline.
+Every step raises an ApiError on failure, and one handler in errors.py renders that error. This design keeps all error formatting in one place.
 -->
 
 ---
@@ -160,68 +163,67 @@ Every failure is raised as an ApiError and rendered by one handler, so there is 
 
 # Each row of the error table has its own test
 
-| Upstream condition           | Our status      | Our code                  | Test in `test_usgs_client.py`       |
-| ---------------------------- | --------------- | ------------------------- | ----------------------------------- |
-| 200, valid FeatureCollection | 200             | —                         | `test_200_with_feature_collection…` |
-| 204, empty body              | 200, `count: 0` | —                         | `test_no_matches…[204]`             |
-| 400, text or JSON body       | 422             | `invalid_query_parameter` | `test_400_maps…[plain-text, json]`  |
-| 404                          | 404             | `not_found`               | `test_404_maps_to_not_found`        |
-| 429 or 5xx after retries     | 502             | `upstream_unavailable`    | `test_429_or_5xx…[429, 503]`        |
-| Timeout or deadline          | 504             | `upstream_timeout`        | `test_timeout_or_deadline…`         |
-| Not JSON, or fields missing  | 502             | `upstream_protocol_error` | `test_unreadable_body…` ×3          |
+| USGS response                      | Our status      | Our code                  | Test in `test_usgs_client.py`       |
+| ---------------------------------- | --------------- | ------------------------- | ----------------------------------- |
+| 200 with a valid FeatureCollection | 200             | —                         | `test_200_with_feature_collection…` |
+| 204 with an empty body             | 200, `count: 0` | —                         | `test_no_matches…[204]`             |
+| 400 with a text or JSON body       | 422             | `invalid_query_parameter` | `test_400_maps…` ×3                 |
+| 404                                | 404             | `not_found`               | `test_404_maps_to_not_found`        |
+| 429, 5xx or no connection, retried | 502             | `upstream_unavailable`    | `test_429_5xx_or_unreachable…` ×3   |
+| Timeout or exceeded deadline       | 504             | `upstream_timeout`        | `test_timeout_or_deadline…` ×2      |
+| Body that does not decode or parse | 502             | `upstream_protocol_error` | `test_unreadable_body…` ×5          |
 
 <!--
-The spec says a row without a test is not verified, so I used the table as the coverage checklist.
-Each row maps to one test, parametrised where the row has several shapes: two 400 bodies, 429 and 503, an httpx timeout and our own deadline.
-The endpoint tests repeat the 204 and the 400 rows through the full app, to prove the envelope and request ID come out the other side.
+The spec treats any row without a test as unchecked, so I used this error table as my coverage checklist.
+Each row maps to one test, and multi-case rows use parametrised inputs. Those inputs cover three 400 bodies, 429, 503 and a refused connection, an httpx timeout, our deadline, and five unreadable bodies: not JSON, no features, bad gzip, a time out of range, and a non-numeric count. Bad upstream data is always a 502, never a 500.
+The endpoint tests also run the 204 and 400 cases through the full app. Those tests prove the response shape, error envelope, and request ID reach the caller.
 -->
 
 ---
 
 <!-- _class: hl-4 -->
 
-# Probing the live API found four places where it differs from the brief
+# Live USGS differs from the brief in four ways
 
-| Situation                      | The brief says  | Live USGS does                       | The client                          |
+| Situation                      | The brief says  | Live USGS returns                    | The USGS client                     |
 | ------------------------------ | --------------- | ------------------------------------ | ----------------------------------- |
-| No matches                     | 204, empty body | 200, `features: []`                  | treats both as an empty 200         |
-| Bad query, `jsonerror`         | 400             | HTTP **200**, `metadata.status: 400` | maps `metadata.status ≥ 400` to 422 |
-| `/count` with `limit=20`       | the total       | `20`, not 623                        | sends `/count` filters only         |
-| `/count` with `format=geojson` | `text/plain`    | JSON `{"count": N, …}`               | sends `/count` no `format`          |
+| No matches                     | 204, empty body | 200 with `features: []`              | returns an empty 200 for both       |
+| Bad query with `jsonerror`     | 400             | HTTP **200**, `metadata.status: 400` | maps `metadata.status ≥ 400` to 422 |
+| `/count` with `limit=20`       | the total       | `20`, not 623                        | sends only filters to `/count`      |
+| `/count` with `format=geojson` | `text/plain`    | JSON `{"count": N, …}`               | omits `format` on `/count`          |
 
-<p class="small">Probed with curl on 2026-12-14 against API 2.9.0. The table stays the graded contract, so tests cover both.</p>
+<p class="small">I probed USGS API 2.9.0 with curl on 2026-12-14. Because the brief's table stays the graded contract, our tests cover both behaviours.</p>
 
 <!--
-This is the slide I care most about. I did not trust the brief's upstream table; I curled the live API first.
-The jsonerror case is the dangerous one: a client that only checks the HTTP status reads a rejected query as "no earthquakes".
-The count case is silent data corruption: send limit to /count and the total is capped at 20 instead of 623 for January 2024 at M4.5 and up.
+This slide matters most to me. I did not trust the brief's USGS table, so I probed live USGS with curl first.
+The jsonerror case creates a real hazard. A client that checks only the HTTP status reads a rejected query as zero earthquakes.
+The /count case corrupts data silently. For January 2024 at M4.5 or higher, sending limit=20 caps the total at 20 instead of 623.
 -->
 
 ---
 
-# Five decisions, each written down with its reason
+# Five of the fourteen design decisions in NOTES.md, with their reasons
 
-| Decision                                                               | Why                                                  |
-| ---------------------------------------------------------------------- | ---------------------------------------------------- |
-| Never forward `nodata`; 204 and empty 200 both become `200 {count: 0}` | a caller must not learn a 204 existed                |
-| `/count` gets only `starttime`, `endtime`, `minmagnitude`              | upstream applies `limit` and switches format         |
-| Default `start` is `end − 7 d`, not `now − 7 d`                        | otherwise `?end=2024-01-08` alone always fails       |
-| SQLite from the stdlib, one table, `INSERT OR REPLACE` by id           | no new dependency; writes run in `asyncio.to_thread` |
-| Minimal client: no `Retry-After`, no per-attempt timeout               | scope cut by me to stay in the time box              |
+| Decision                                                                | Why                                                       |
+| ----------------------------------------------------------------------- | --------------------------------------------------------- |
+| Never forward `nodata`, and map 204 or empty 200 to `200 {count: 0}`    | a caller must not learn a 204 existed                     |
+| Send only `starttime`, `endtime`, and `minmagnitude` to `/count`        | USGS applies `limit` and switches the response format     |
+| Default `start` to `end − 7 d` instead of `now − 7 d`                   | otherwise `?end=2024-01-08` alone always fails            |
+| Use stdlib SQLite with one table and `INSERT OR REPLACE` by `id`        | adds no dependency, and writes run in `asyncio.to_thread` |
+| Keep `X-Request-ID` only when it matches `[A-Za-z0-9._-]{1,128}`        | blocks log injection and uses a uuid4 for bad values      |
 
 <!--
-Every one of these is in NOTES.md with the reasoning, so the reviewer does not have to guess whether a divergence was deliberate.
-The start default is the one place I diverge from the spec text; the two rules agree when end is defaulted too.
-The last row is a conscious trade: I cut the client to minimal scope, and the gaps it leaves are listed later.
+I recorded each of these five decisions in NOTES.md with its reason, so a reviewer knows every choice was deliberate.
+The start default is the only place I depart from the spec text. Both rules give the same result when the caller omits end.
+The request-ID check is our one security decision. Because a caller's ID enters our logs, the middleware replaces any unsafe value with a uuid4.
+NOTES.md records nine more decisions: two pydantic models because defaults need the injected clock, duration_ms measuring USGS calls only, the ContextVar we never reset, one log line per request, the local observability stack, two test layers, bad upstream data as a 502 and never a 500, years outside 2 to 9998 as a 422, and the report SQL in store.py. I cover the ContextVar shortly.
 -->
 
 ---
 
-<!-- _class: pending -->
+<!-- _class: code-tight -->
 
-<span class="badge">PENDING: /v1/report shape, ticket 06 not approved yet</span>
-
-# The report reads only the datastore, never USGS
+# The report reads from the datastore and never calls USGS
 
 <div class="cols">
 <div>
@@ -229,14 +231,9 @@ The last row is a conscious trade: I cut the client to minimal scope, and the ga
 ```json
 {
   "total_events": 0,
-  "by_magnitude": {
-    "below_4": 0,
-    "from_4_to_5": 0,
-    "from_5_to_6": 0,
-    "from_6_to_7": 0,
-    "at_least_7": 0,
-    "unknown": 0
-  },
+  "by_magnitude": {"below_4": 0, "from_4_to_5": 0,
+                   "from_5_to_6": 0, "from_6_to_7": 0,
+                   "at_least_7": 0, "unknown": 0},
   "strongest": null,
   "earliest": null,
   "latest": null
@@ -246,71 +243,73 @@ The last row is a conscious trade: I cut the client to minimal scope, and the ga
 </div>
 <div>
 
-- SQL aggregates over the stored events
-- An empty store is a 200 with zero counts, not an error
+- SQL queries compute every aggregate over stored events
+- Magnitude bands use half-open ranges, so `from_4_to_5` means 4 ≤ m < 5
+- `unknown` counts events that carry no magnitude
+- An empty datastore returns 200 with zeros and nulls, not an error
 
-<p class="small">Shape taken from <code>routes/report.py</code> as it is now. Ticket 06 is still <code>ready-for-human</code>; replace this slide when it is resolved.</p>
+<p class="small">Response shape and SQL from <code>store.py</code>.</p>
 
 </div>
 </div>
 
 <!--
-PENDING. The report format is our choice; the current code returns counts per magnitude band, the strongest event and the time range.
-Ticket 06 is waiting for my approval of that design, so treat this shape as provisional until the next pass of the deck.
+The spec leaves the report format to us and only requires analysis of stored data. Because of that rule, /v1/report never calls USGS.
+read_report in store.py runs three SELECT statements: total count with earliest and latest times, counts per magnitude band, and the strongest event. The route only calls read_report through asyncio.to_thread.
+AI chose the band names and half-open edges, and I approved those choices.
+The known gap is that the three SELECT statements do not share one snapshot. A write between those queries can make the totals and the bands disagree, so I logged the gap in NOTES.md without changing the queries.
 -->
 
 ---
 
-# A second model reviewed each wave: five fixes, one rejection
+# Independent review of every stage raised 13 findings
 
 <div class="cols">
 <div>
 <div class="stats">
-  <div class="stat"><b>9</b><span>findings on waves 1–2</span></div>
-  <div class="stat"><b class="accent">5</b><span>fixed</span></div>
+  <div class="stat"><b>13</b><span>findings on tasks 01–06</span></div>
+  <div class="stat"><b class="accent">7</b><span>fixed</span></div>
   <div class="stat"><b>1</b><span>rejected</span></div>
 </div>
 
-- Deadline was checked after the backoff sleep: fixed
-- `count()` happy path untested: test added
-- Weak retry assert: now `sleeps == [0.5, 1.0]`
+- I fixed a retry bug that checked the deadline after backoff sleep
+- The summary now runs `/count` and `/query` together, so its deadline stays 10 s, not 20 s
+- NOTES.md records that the report's three SELECTs do not share one snapshot
 
 </div>
 <div>
 
-| Outcome               | Findings |
-| --------------------- | -------- |
-| Fixed                 | 5        |
-| Kept, reason in NOTES | 1        |
-| Left as is            | 2        |
-| Rejected              | 1        |
+| Outcome                 | Findings |
+| ----------------------- | -------- |
+| Fixed                   | 7        |
+| Logged in NOTES.md      | 2        |
+| Kept as is, with reason | 3        |
+| Rejected                | 1        |
 
-<p class="small">Review of wave 3 (ticket 04) is queued.</p>
+<p class="small">Every finding has a recorded resolution.</p>
 
 </div>
 </div>
 
 <!--
-Gemini reviewed every wave independently, with a different model so it does not share the author's blind spots.
-The best catch was in the retry loop: the client slept through the backoff even when the deadline had already passed. That is fixed and tested.
-Two nits I left on purpose, one I kept with a written reason, and one I rejected, which is the next slide.
+Each stage went through an independent review by a different model family (see AI usage in NOTES.md) to avoid sharing the implementation's assumptions.
+The strongest finding hit the retry loop. The USGS client slept through backoff even after the deadline passed, so I fixed that bug and added a test.
+On the summary route, the review caught that /count and /query ran in sequence, doubling latency and the effective deadline. I accepted that finding, and the summary now runs both calls with asyncio.gather.
+I left three small nits with reasons, logged two issues in NOTES.md instead of changing code, and rejected one finding. The next slide explains that rejection.
 -->
 
 ---
 
-# I rejected the ContextVar reset, because it would lose the request ID
+<!-- _class: code-wide -->
+
+# I rejected the ContextVar reset because a reset loses the request ID
 
 <div class="cols flip">
-<div>
+<div class="prose-sm">
 
-**The finding.** `request_id_var` is set and never reset, which looks like an
-async leak.
-
-**Why it does not leak.** Each request runs in its own asyncio task with a
-copied context.
-
-**What a reset would break.** uvicorn's access log and the 500 handler both run
-after the middleware returns. They would log `request_id: "-"`.
+<p><strong>The finding.</strong> The middleware sets <code>request_id_var</code> and never resets the variable, which looks like an async leak.</p>
+<p><strong>Why it does not leak.</strong> Each request runs in its own asyncio task with a copied context.</p>
+<p><strong>What a reset breaks.</strong> The 500 handler and the logged traceback of an unhandled exception run outside the middleware. A reset would give both the default <code>"-"</code>.</p>
 
 </div>
 <div>
@@ -319,11 +318,10 @@ after the middleware returns. They would log `request_id: "-"`.
 async def request_id_middleware(request, call_next):
     incoming = request.headers.get("X-Request-ID", "")
     request_id = (
-        incoming if _SAFE_REQUEST_ID.fullmatch(incoming)
-        else uuid4().hex
+        incoming if _SAFE_REQUEST_ID.fullmatch(incoming) else uuid4().hex
     )
     request_id_var.set(request_id)
-    response = await call_next(request)
+    ...  # call_next, then log the access line in finally
     response.headers["X-Request-ID"] = request_id
     return response
 ```
@@ -332,28 +330,31 @@ async def request_id_middleware(request, call_next):
 </div>
 
 <!--
-The reviewer flagged the un-reset ContextVar as a classic leak. That is right in threaded code but not here.
-Starlette runs each request in its own task, and tasks copy the context, so one request cannot see another's ID.
-Resetting it in finally would drop the ID from exactly the places it matters most, the access log and the 500 response, so I kept it and wrote the reasoning into NOTES.
+The reviewer flagged the un-reset ContextVar as a classic async leak. That warning applies to threaded code, not to asyncio code.
+Starlette runs each request in its own asyncio task with a copied context, so one request cannot see another request's ID.
+A reset in a finally block would drop the request ID from the 500 response and the logged traceback, which both run outside the middleware. Those two places need the ID most, so I kept the code and logged my reasoning in NOTES.md.
 -->
 
 ---
 
-# 67 tests run offline in under five seconds, with 97 % line coverage
+<!-- _class: code-tight -->
 
-<div class="cols flip">
+# 123 offline tests run in under five seconds with 97 % coverage and an 80 % floor
+
+<div class="cols even">
 <div>
 
-- Network: `httpx.MockTransport`, never our own code
-- Time: fake clock, timer and sleep; no real sleeps
-- Store: a fresh SQLite file per test in `tmp_path`
-- Coverage misses: `__main__`, `server.py`, two lines in `usgs.py`
+- Two layers: 76 module and 47 blind contract tests
+- Network calls hit `httpx.MockTransport`, never mocks of our own code
+- A fake clock, timer, and sleep remove all real sleeps
+- Each test uses a fresh SQLite file under `tmp_path`
+- Uncovered lines are the uvicorn entrypoint and `utc_now`
 
 </div>
 <div>
 
 ```python
-class FakeClock:
+class FakeTime:
     def __init__(self) -> None:
         self.now = 0.0
         self.sleeps: list[float] = []
@@ -369,84 +370,125 @@ class FakeClock:
 </div>
 </div>
 
+<p class="small">Also run as a user in three scripted sessions: no bad input gave a 5xx, and an outage gave a 502 in about 1.5 s.</p>
+
 <!--
-The spec asked for focused, offline, deterministic tests that mock the transport, not our own code. That is what MockTransport gives.
-The fake clock is the trick: sleeping just moves time forward, so a retry test can assert the exact backoff schedule and a deadline test can jump sixty seconds instantly.
-The uncovered lines are the uvicorn entrypoint and the TransportError branch in the client; the report shows them as they are.
+The spec requires focused, offline, deterministic tests that mock the HTTP transport instead of our own code. MockTransport meets that rule, so no test ever calls live USGS.
+The fake clock advances virtual time during each sleep call. Retry tests assert the exact backoff schedule, and deadline tests jump sixty seconds instantly.
+Coverage below 80 percent fails the test run. Only the uvicorn entrypoint and the default wall clock stay uncovered, and the report shows those lines as they are.
+Beyond the suite, I ran the service and used it from the outside, with only the README and the API docs: a first-time user following the README, an integrator sending about 80 requests to break the error contract, and an operator testing restarts, an upstream outage, and concurrent requests. Data survived restarts without double counting. Their findings are on the structural-issues slide.
 -->
 
 ---
 
-# The gaps are known and written down
+# Blind tests from another model family passed on the first run and caught 3 of 3 planted bugs
 
-- Ignores `Retry-After`; backs off on its own schedule
-- No per-attempt timeout: one hung request can take httpx's 5 s default
-- 3xx and 401 become `upstream_unavailable`, not `upstream_protocol_error`
-- No tests yet for 429-then-200, an XML 400 body, or a malformed feature
-- The connection-error branch (`usgs.py` 112–113) has no test
+<div class="flow">
+  <div class="box"><b>Spec and interface</b><span>how to build the app and which URLs to fake</span></div>
+  <div class="arrow">›</div>
+  <div class="box"><b>Blind test author</b><span>sees only the spec and interface, no code</span></div>
+  <div class="arrow">›</div>
+  <div class="box"><b>Contract tests</b><span><code>tests/contract/</code></span></div>
+  <div class="arrow">⇄</div>
+  <div class="box"><b>Implementation</b><span>code under <code>src/</code></span></div>
+  <div class="arrow">›</div>
+  <div class="box hot"><b>I sort each failure</b><span>compare the failure against the spec</span></div>
+</div>
+
+<div class="branches">
+  <div class="box"><b>Test misread the spec</b><span>send the failure and spec quote back, still with no code</span></div>
+  <div class="box"><b>Code is wrong</b><span>fix the code and leave the test untouched</span></div>
+</div>
+
+<div class="stats">
+  <div class="stat"><b>18</b><span>tests (33 cases) passed on the first run</span></div>
+  <div class="stat"><b>92 %</b><span>coverage from these tests alone on that run</span></div>
+  <div class="stat"><b class="accent">3 / 3</b><span>planted contract bugs caught</span></div>
+</div>
 
 <!--
-These are the honest weak spots, all from my NOTES and the ticket 03 comment, not discovered by the reviewer.
-The per-attempt timeout is the one I would fix first: today the deadline is checked between attempts, so a single slow attempt is bounded only by httpx's default.
-None of these hide a wrong answer from the caller; they make the failure slower or labelled less precisely.
+When one model writes both code and tests, both can share the same error or the tests can adapt to the code.
+To prevent that risk, the contract tests were written blind from the spec and an interface sheet by a different model family (see AI usage in NOTES.md), without access to the implementation.
+All 18 contract tests passed on the first run against the implementation, and those tests alone reached 92 percent coverage.
+To check test strength, I planted three contract bugs in a copy of the code. I sent limit to /count, mapped 404 to 502, and left 204 unhandled. The blind tests caught all three bugs.
+When a contract test fails, I sort the failure against the spec. If the test misread the spec, I send the failure and spec quote back without showing the code. If the code is wrong, the code is fixed and the test stays untouched.
 -->
 
 ---
 
-# The code is AI-assisted; the scope, gates and decisions are mine
+# Seventeen known structural issues live in NOTES.md, not in extra code
+
+- The summary endpoint makes separate `/count` and `/query` calls that can disagree
+- `/v1/events` does not say when `limit` cut the results: 20 returned where the summary said 24
+- The report counts what is stored, so a summary total of 623 sits next to a report total of 1
+- The report's three SELECTs share no snapshot, and each store call opens a new connection with no indexes
+- A database failure is an untested 500 `internal_error`, and the fetched data is lost
+
+<p class="small">NOTES.md lists all seventeen under "Known structural issues". Client fixes are under "What I would do with more time".</p>
+
+<!--
+These gaps are the main trade-offs. I kept the code minimal and logged each gap instead. Testing the running service as a user found the limit, report-total, and database-failure gaps.
+The summary gap surprises people most. If an event arrives between the two USGS calls, the response can report total zero with a non-null largest event.
+The report total follows the brief, because the summary stores only the largest event, but it surprised users.
+The other eleven issues are smaller. They cover fixed-width UTC text for MIN and MAX of time, an OpenAPI schema that shows FastAPI's default 422 body, repeated parameters where the last value wins, copied test fixtures, duration_ms scope, and a shared coverage file during concurrent pytest runs. They also include the summary echoing limit and order_by, gather letting the other call finish after one fails, an observability stack checked offline only, an unescaped message in the error log line, and a Starlette deprecation warning.
+-->
+
+---
+
+# The code is AI-assisted, while I owned the scope, gates, and decisions
 
 <div class="cols">
 <div>
 
-| Part                          | How                                          |
-| ----------------------------- | -------------------------------------------- |
-| Scaffold and tooling          | my own copier template                       |
-| Spec, tickets, upstream probe | Claude Code; spec and tickets reviewed by me |
-| Tickets 01–04                 | Claude Code subagents                        |
-| Code review                   | Gemini, a different model                    |
+| Part                   | How                                  |
+| ---------------------- | ------------------------------------ |
+| Scaffold and tooling   | my own copier template               |
+| Spec, tasks, probe     | AI-assisted, reviewed by me          |
+| Code, docs, slides     | AI-assisted, one owner per file      |
+| Logging, observability | AI-assisted, after the core task     |
+| Code review            | per task, different model family     |
+| Blind tests            | contract and logging, other family   |
+| User testing           | 3 sessions using README and API docs |
 
 </div>
 <div>
 
-- Single-owner files per ticket
-- `uv run poe all` green before each wave
-- I see every changed line in a `difft` diff
-- Scope cuts are mine, and logged
+- A model that never saw the code wrote the contract tests
+- `uv run poe all` had to pass before each stage started
+- I read every changed line in a `difft` diff
+- I make and log every scope cut
 
 </div>
 </div>
 
-<p class="small">Logged as it happened in NOTES.md, one row per part.</p>
+<p class="small">Tools: Claude Code (Claude Opus 5.5) for implementation; Gemini 4 Neon for review and the blind contract and logging tests; Claude Haiku 5.5 agents for user testing. NOTES.md logs each part and how it was checked.</p>
 
 <!--
-Almost all of the code is AI-assisted, and I say so plainly; NOTES.md has one row per part, written as the work happened.
-What I did by hand is the control: the spec and tickets, the file ownership, the gate, reading every diff, and the scope decisions such as cutting the client to minimal.
-I can explain every line, and I am happy to be quizzed on any of them.
+Almost all of the code is AI-assisted, and I state that plainly. NOTES.md has one row per part, recorded as the work happened.
+I controlled the work by hand. I reviewed the spec and tasks, set file ownership, enforced the quality gate, and read every diff. I also sorted contract-test failures and made scope cuts, such as keeping the USGS client minimal.
+I can explain every line in this codebase, and you can ask me about any line.
 -->
 
 ---
 
-# Next: bound each attempt, then close the test gaps
+# Next steps bound each attempt and honour `Retry-After`
 
-1. Per-attempt timeout set to the time left before the deadline
-2. Honour `Retry-After` on 429
-3. Map unexpected statuses to `upstream_protocol_error`
-4. Tests for 429-then-200, an XML 400 body and a malformed feature
-5. <span class="accent">PENDING:</span> finish waves 4–5 (summary, report, docs)
-   and the wave 3 review
+1. Set each attempt timeout to the time left before the deadline
+2. Honour `Retry-After` and map 3xx and 401 responses to `upstream_protocol_error`
+3. Add tests for 429-then-200 recovery, an XML 400 body, and a malformed feature
 
 <!--
-The order is by risk: the timeout bound first, because it is the only gap that can make a caller wait longer than the deadline promises.
-Then the retry and mapping refinements, then the missing tests.
-The last line is the work still in flight at the time of this deck; the next pass will update it.
+This list follows risk order. The per-attempt timeout comes first because a missing timeout is the only gap that can make a caller wait past the deadline.
+Next come the retry and error-mapping improvements, followed by the missing tests.
+The structural issues on the earlier slide stay logged in NOTES.md until a change needs them fixed.
 -->
 
 ---
 
-# Try it: four curl calls show the contract
+# Four curl calls show the full gateway contract
 
 ```bash
-uv sync && uv run axon-takehome          # http://127.0.0.1:8000
+uv run axon-takehome          # http://127.0.0.1:8000
 
 curl -s 'localhost:8000/v1/events?start=2024-01-01&end=2024-02-01&min_magnitude=7'
 curl -s 'localhost:8000/v1/events/summary?start=2024-01-01&end=2024-02-01'
@@ -454,9 +496,35 @@ curl -s 'localhost:8000/v1/report'
 curl -si 'localhost:8000/v1/events?offset=2' -H 'X-Request-ID: demo-1'
 ```
 
-<p class="small">The last call is a 422 envelope with <code>request_id: "demo-1"</code> echoed in the body and the header.</p>
+<p class="small">The last call returns a 422 envelope and echoes <code>request_id: "demo-1"</code> in both the body and the header.</p>
 
 <!--
-If there is time, run these live. The first call should include the Noto Peninsula M7.5 from January 2024.
-The last one is the contract in miniature: an upstream-only parameter is rejected before reaching USGS, and the request ID I sent comes back in both places.
+If time allows, run these four commands live. The first call should include the Noto Peninsula M7.5 earthquake from January 2024.
+The fourth call shows the contract in one request. The gateway rejects a USGS-only parameter before any call reaches USGS. The response also echoes the request ID I sent in both the body and the header.
+-->
+
+---
+
+<!-- _class: code-tight -->
+
+# Bonus: every request logs one line, and a local stack graphs it
+
+```text
+WARNING axon_takehome.errors [demo-1] code=upstream_unavailable status=502 message="USGS could not be reached."
+INFO axon_takehome.access [demo-1] method=GET path=/v1/events status=502 duration_ms=1516.9
+```
+
+- One logfmt line per request, including unhandled 500s; stdlib `logging` only
+- Every 5xx `ApiError` also logs its code, so a 502 has a visible cause
+- `observability/`: Alloy ships stdout to Loki; Grafana shows rate by status, p50/p95/p99 latency by path, upstream errors by code, and warnings and errors
+
+```bash
+docker compose -f observability/docker-compose.yml up --build
+# dashboard: http://localhost:3000/d/gateway
+```
+
+<!--
+Only if time allows. The two log lines are real output from a run with USGS unreachable, with the timestamps cut. This was added after the core task, in response to user testing: an upstream outage gave a clean 502, but the log did not say why.
+The app change is small: the request-ID middleware also writes the access line, and the ApiError handler logs 5xx errors. Blind tests written from the same interface sheet by a different model family pass 14 of 14.
+The stack is a local demo, not deployment config: Grafana runs with anonymous admin and Alloy mounts the Docker socket. Logs go to stdout, so in production the platform ships them.
 -->
