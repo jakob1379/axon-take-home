@@ -11,10 +11,10 @@ WORKDIR /app
 COPY --from=uv /uv /uvx /bin/
 
 # Copy project definition files for caching
-COPY pyproject.toml ./
+COPY pyproject.toml uv.lock ./
 
-# Lock and install dependencies using uv
-RUN uv lock && uv sync --frozen --no-install-project
+# Install the locked dependencies using uv
+RUN uv sync --frozen --no-install-project --no-dev
 
 # --- Final Stage: Build Application Image ---
 FROM python:3.13-slim-bookworm AS runner

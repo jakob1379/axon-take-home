@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ['3.12', '3.13']
+        python-version: ['3.13']
     steps:
       # Actions are pinned to commit SHAs; tags are mutable. Dependabot bumps them.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0

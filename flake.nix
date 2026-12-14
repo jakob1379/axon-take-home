@@ -53,8 +53,6 @@
             enable = true;
             args = [ "--prose-wrap=always" ];
             types_or = [ "markdown" "html" "css" "scss" "javascript" "json" ];
-            # Skip docs/ markdown - Prettier mangles Zensical admonitions
-            excludes = [ "^docs/.*\\.md$" ];
           };
 
           # Spell checking
