@@ -495,7 +495,7 @@ I can explain every line in this codebase, and you can ask me about any line.
    missing fields
 
 <!--
-This list follows risk order. The per-attempt timeout comes first: an attempt that starts near the deadline can run httpx's 5-second default past it, to about 11 seconds.
+This list follows risk order. The per-attempt timeout comes first: an attempt that starts just before the deadline can run httpx's 5-second default timeout past it, to about 15 seconds.
 Next come the retry and error-mapping improvements, followed by the missing tests.
 The structural issues on the earlier slide stay logged in NOTES.md until a change needs them fixed.
 -->
