@@ -1,0 +1,30 @@
+services:
+  gateway:
+    build: ..
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  loki:
+    image: grafana/loki:3.7.11
+
+  alloy:
+    image: grafana/alloy:v1.22.1
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - loki
+      - gateway
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - loki

@@ -1,1 +1,9 @@
 .venv
+.git
+.scratch
+slides
+*.sqlite3
+.coverage*
+.desloppify
+*.pdf
+observability
