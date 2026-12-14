@@ -26,16 +26,16 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "deptry>=0.0.0",
-    "poethepoet>=0.0.0",
-    "pyrefly>=0.0.0",
-    "pytest>=0.0.0",
-    "pytest-xdist>=0.0.0",
-    "pytest-cov>=0.0.0",
-    "ruff>=0.0.0",
-    "complexipy>=0.0.0",
-    "skylos>=0.0.0",
-    "commitizen>=0.0.0",
+    "deptry>=0.25.1",
+    "poethepoet>=0.49.0",
+    "pyrefly>=1.5.3",
+    "pytest>=9.2.0",
+    "pytest-xdist>=3.9.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.7",
+    "complexipy>=9.0.0",
+    "skylos>=5.12.0",
+    "commitizen>=4.20.1",
 ]
 
 [project.scripts]
