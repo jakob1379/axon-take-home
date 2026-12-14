@@ -142,7 +142,7 @@ The key module is usgs.py. All USGS knowledge lives in usgs.py, so the routes ne
   <div class="arrow">›</div>
   <div class="box"><b>Check params</b><span>extra="forbid", clock defaults, window ≤ 90 d</span></div>
   <div class="arrow">›</div>
-  <div class="box hot"><b>Fetch</b><span>format=geojson, 3 attempts, 10 s deadline</span></div>
+  <div class="box hot"><b>Fetch</b><span>format=geojson, 3 attempts, no retry after 10 s</span></div>
   <div class="arrow">›</div>
   <div class="box"><b>Map</b><span>read lon, lat, depth and convert epoch ms to ISO UTC</span></div>
   <div class="arrow">›</div>
@@ -280,8 +280,8 @@ The known gap is that the three SELECT statements do not share one snapshot. A w
 </div>
 
 - I fixed a retry bug that checked the deadline after backoff sleep
-- The summary now runs `/count` and `/query` together, so its deadline stays 10
-  s, not 20 s
+- The summary now runs `/count` and `/query` together, so it waits for the
+  slower call, not for both in turn
 - NOTES.md records that the report's three SELECTs do not share one snapshot
 
 </div>
