@@ -33,3 +33,42 @@ result-*
 axon_takehome.sqlite3
 .coverage
 .desloppify/
+.coverage.*
+htmlcov/
+
+# confidential task brief (AXON asks it not be shared)
+/Axon.take.home.pdf
+
+# sandbox mount placeholders, not project files
+/.bash_profile
+/.bashrc
+/.profile
+/.zprofile
+/.zshrc
+/.gitconfig
+/.gitmodules
+/.ripgreprc
+/.mcp.json
+/.idea
+/.vscode
+
+# generated or agent-internal material
+/slides/deck.html
+/slides/*.pdf
+/slides/*.png
+/slides/SOURCES.md
+/scanner-aggregate-report.html
+/.scanner-report-artifacts/
+/graphify-out/
+**/.cc-writes/
+
+# AI agent workflow and instructions (not part of the submission)
+/AGENTS.md
+/CLAUDE.md
+/.claude/
+/docs/agents/
+/.scratch/
+/docs/adr/
+
+# graphify knowledge graph (local only)
+graphify-out/
