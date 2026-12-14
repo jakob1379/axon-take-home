@@ -23,10 +23,11 @@ FEATURE = {
     "geometry": {"type": "Point", "coordinates": [137.242, 37.498, 10.0]},
 }
 
+OVERFLOW = {**FEATURE, "properties": {"time": 10**18}}
 PARAMS = {"starttime": "2024-01-01", "minmagnitude": "4.5"}
 
 
-class FakeClock:
+class FakeTime:
     def __init__(self) -> None:
         self.now = 0.0
         self.sleeps: list[float] = []
@@ -39,10 +40,10 @@ class FakeClock:
         self.now += seconds
 
 
-def make_client(handler: Handler, clock: FakeClock | None = None) -> UsgsClient:
-    clock = clock or FakeClock()
+def make_client(handler: Handler, fake: FakeTime | None = None) -> UsgsClient:
+    fake = fake or FakeTime()
     http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    return UsgsClient(http_client, sleep=clock.sleep, timer=clock.timer)
+    return UsgsClient(http_client, sleep=fake.sleep, timer=fake.timer)
 
 
 def collection(*features: Any, **metadata: Any) -> dict[str, Any]:
@@ -53,9 +54,9 @@ def collection(*features: Any, **metadata: Any) -> dict[str, Any]:
     }
 
 
-def query_error(handler: Handler, clock: FakeClock | None = None) -> ApiError:
+def query_error(handler: Handler, fake: FakeTime | None = None) -> ApiError:
     with pytest.raises(ApiError) as caught:
-        asyncio.run(make_client(handler, clock).query(PARAMS))
+        asyncio.run(make_client(handler, fake).query(PARAMS))
     return caught.value
 
 
@@ -96,30 +97,35 @@ def test_no_matches_returns_no_events(response: httpx.Response) -> None:
     assert result.upstream_status == 200
 
 
+REASON = 'Bad limit value "20001".'
+PLAIN_400 = (
+    f"Error 400: Bad Request\n\n{REASON}\n\nUsage details are available\n"
+)
+
+
 @pytest.mark.parametrize(
-    "response",
+    ("response", "message"),
     [
+        pytest.param(httpx.Response(400, text=PLAIN_400), REASON, id="text"),
         pytest.param(
-            httpx.Response(
-                400,
-                text='Error 400: Bad Request\n\nBad limit value "20001".',
-            ),
-            id="plain-text",
+            httpx.Response(400, json=collection(status=400, error=REASON)),
+            REASON,
+            id="json",
         ),
         pytest.param(
-            httpx.Response(
-                400,
-                json=collection(status=400, error='Bad limit value "20001".'),
-            ),
-            id="json",
+            httpx.Response(400, json=collection(status=400, error=None)),
+            "",
+            id="json-null",
         ),
     ],
 )
-def test_400_maps_to_invalid_query_parameter(response: httpx.Response) -> None:
+def test_400_maps_to_invalid_query_parameter(
+    response: httpx.Response, message: str
+) -> None:
     error = query_error(lambda _: response)
 
     assert (error.status_code, error.code) == (422, "invalid_query_parameter")
-    assert 'Bad limit value "20001".' in error.details["upstream_message"]
+    assert error.details["upstream_message"] == message
 
 
 def test_200_with_jsonerror_metadata_maps_to_invalid_query_parameter() -> None:
@@ -137,25 +143,36 @@ def test_404_maps_to_not_found() -> None:
     assert (error.status_code, error.code) == (404, "not_found")
 
 
-@pytest.mark.parametrize("status", [429, 503])
-def test_429_or_5xx_after_retries_maps_to_upstream_unavailable(
-    status: int,
-) -> None:
-    clock = FakeClock()
+def refuse(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError("refused", request=request)
 
-    error = query_error(lambda _: httpx.Response(status), clock)
+
+@pytest.mark.parametrize(
+    "handler",
+    [
+        pytest.param(lambda _: httpx.Response(429), id="429"),
+        pytest.param(lambda _: httpx.Response(503), id="503"),
+        pytest.param(refuse, id="connect-error"),
+    ],
+)
+def test_429_5xx_or_unreachable_after_retries_maps_to_upstream_unavailable(
+    handler: Handler,
+) -> None:
+    fake = FakeTime()
+
+    error = query_error(handler, fake)
 
     assert (error.status_code, error.code) == (502, "upstream_unavailable")
-    assert clock.sleeps == [0.5, 1.0]
+    assert fake.sleeps == [0.5, 1.0]
 
 
 def raise_timeout(request: httpx.Request) -> httpx.Response:
     raise httpx.ReadTimeout("slow", request=request)
 
 
-def slow_503(clock: FakeClock) -> Handler:
+def slow_503(fake: FakeTime) -> Handler:
     def handler(_: httpx.Request) -> httpx.Response:
-        clock.now += 60
+        fake.now += 60
         return httpx.Response(503)
 
     return handler
@@ -169,11 +186,11 @@ def slow_503(clock: FakeClock) -> Handler:
     ],
 )
 def test_timeout_or_deadline_maps_to_upstream_timeout(
-    make_handler: Callable[[FakeClock], Handler],
+    make_handler: Callable[[FakeTime], Handler],
 ) -> None:
-    clock = FakeClock()
+    fake = FakeTime()
 
-    error = query_error(make_handler(clock), clock)
+    error = query_error(make_handler(fake), fake)
 
     assert (error.status_code, error.code) == (504, "upstream_timeout")
 
@@ -184,6 +201,20 @@ def test_timeout_or_deadline_maps_to_upstream_timeout(
         pytest.param("query", httpx.Response(200, text="<q/>"), id="not-json"),
         pytest.param(
             "query", httpx.Response(200, json={"n": 1}), id="no-features"
+        ),
+        pytest.param(
+            "query",
+            httpx.Response(200, json=collection(OVERFLOW)),
+            id="time-overflow",
+        ),
+        pytest.param(
+            "query",
+            httpx.Response(
+                200,
+                headers={"Content-Encoding": "gzip"},
+                stream=httpx.ByteStream(b"no"),
+            ),
+            id="bad-gzip",
         ),
         pytest.param("count", httpx.Response(200, text="abc"), id="count"),
     ],
@@ -212,3 +243,9 @@ def test_count_returns_integer_and_sends_no_format() -> None:
     assert total == 412
     assert seen[0].url.path.endswith("/count")
     assert dict(seen[0].url.params) == PARAMS
+
+
+def test_count_204_returns_zero() -> None:
+    client = make_client(lambda _: httpx.Response(204))
+
+    assert asyncio.run(client.count(PARAMS)) == 0

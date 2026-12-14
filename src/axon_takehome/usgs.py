@@ -15,14 +15,15 @@ BACKOFF_SECONDS = 0.5
 DEADLINE_SECONDS = 10.0
 MAX_MESSAGE_LENGTH = 500
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+PARSE_ERRORS = (AttributeError, KeyError, OverflowError, TypeError, ValueError)
 
 
-def utc_millis(value: datetime) -> str:
+def _utc_millis(value: datetime) -> str:
     utc = value.astimezone(UTC).isoformat(timespec="milliseconds")
     return utc.replace("+00:00", "Z")
 
 
-UtcMillis = Annotated[datetime, PlainSerializer(utc_millis, when_used="json")]
+UtcMillis = Annotated[datetime, PlainSerializer(_utc_millis, when_used="json")]
 
 
 class Event(BaseModel):
@@ -80,6 +81,8 @@ class UsgsClient:
 
     async def count(self, params: Mapping[str, str]) -> int:
         response = await self._get("count", params)
+        if response.status_code == 204:
+            return 0
         _raise_for_status(response)
         try:
             return int(response.text)
@@ -112,6 +115,8 @@ class UsgsClient:
             )
         except httpx.TimeoutException as exc:
             raise _timeout_error() from exc
+        except httpx.DecodingError as exc:
+            raise _protocol_error() from exc
         except httpx.TransportError as exc:
             return ApiError(
                 502,
@@ -135,9 +140,9 @@ def _parse_events(response: httpx.Response) -> list[Event]:
         metadata = body.get("metadata") or {}
         status = metadata.get("status", 200)
         if status >= 400:
-            raise _status_error(status, str(metadata.get("error", "")))
+            raise _status_error(status, str(metadata.get("error") or ""))
         return [Event.from_feature(feature) for feature in body["features"]]
-    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+    except PARSE_ERRORS as exc:
         raise _protocol_error() from exc
 
 
@@ -148,11 +153,15 @@ def _raise_for_status(response: httpx.Response) -> None:
 
 def _message(response: httpx.Response) -> str:
     with suppress(KeyError, TypeError, ValueError):
-        return str(response.json()["metadata"]["error"])
-    return response.text.strip()[:MAX_MESSAGE_LENGTH]
+        return str(response.json()["metadata"]["error"] or "")
+    text = response.text.strip()
+    if text.startswith("Error ") and "\n\n" in text:
+        return text.split("\n\n")[1]
+    return text
 
 
 def _status_error(status: int, message: str) -> ApiError:
+    message = message.strip()[:MAX_MESSAGE_LENGTH]
     details = {"upstream_status": status, "upstream_message": message}
     if status == 400:
         return ApiError(
