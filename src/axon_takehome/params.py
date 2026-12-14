@@ -78,7 +78,10 @@ def get_event_query(
     if end <= start:
         raise _invalid("end", "end must be after start")
     if end - start > MAX_WINDOW:
-        raise _invalid("end", "window between start and end exceeds 90 days")
+        raise _invalid(
+            "end",
+            f"window between start and end exceeds {MAX_WINDOW.days} days",
+        )
     return EventQuery(
         start=start,
         end=end,
