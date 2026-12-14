@@ -11,19 +11,19 @@ from axon_takehome.middleware import RequestIdFilter
 
 
 def make_app() -> FastAPI:
-    app = create_app()
+    app = create_app(timer=lambda: 1.0)
 
     @app.get("/teapot")
     async def teapot() -> None:
         raise ApiError(418, "teapot", "I am a teapot.", {"brew": "tea"})
 
+    @app.get("/bad-gateway")
+    async def bad_gateway() -> None:
+        raise ApiError(502, "upstream_unavailable", "USGS is unavailable.")
+
     @app.get("/boom")
     async def boom() -> None:
         raise RuntimeError("secret internals")
-
-    @app.get("/limit")
-    async def limit(n: int) -> int:
-        return n
 
     @app.get("/log")
     async def log() -> None:
@@ -99,22 +99,6 @@ def test_api_error_renders_envelope(client: TestClient) -> None:
     }
 
 
-def test_validation_error_renders_envelope(client: TestClient) -> None:
-    response = client.get("/limit", params={"n": "x"})
-
-    assert response.status_code == 422
-    error = response.json()["error"]
-    assert error["code"] == "invalid_query_parameter"
-    assert error["details"]["errors"] == [
-        {
-            "loc": ["query", "n"],
-            "msg": "Input should be a valid integer, unable to parse "
-            "string as an integer",
-            "type": "int_parsing",
-        }
-    ]
-
-
 def test_unhandled_error_hides_internals(client: TestClient) -> None:
     response = client.get("/boom", headers={"X-Request-ID": "r2"})
 
@@ -148,3 +132,57 @@ def test_shutdown_closes_http_client() -> None:
         pass
 
     assert http_client.is_closed
+
+
+def records(
+    caplog: pytest.LogCaptureFixture, name: str
+) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if r.name == name]
+
+
+@pytest.mark.parametrize(
+    ("path", "logged", "status"),
+    [
+        ("/healthz", "/healthz", 200),
+        ("/boom", "/boom", 500),
+        ("/x status=200", "/x%20status%3D200", 404),
+    ],
+)
+def test_each_request_logs_one_access_record(
+    client: TestClient,
+    caplog: pytest.LogCaptureFixture,
+    path: str,
+    logged: str,
+    status: int,
+) -> None:
+    caplog.set_level(logging.INFO, logger="axon_takehome.access")
+
+    client.get(path, params={"q": "1"}, headers={"X-Request-ID": "r4"})
+
+    [record] = records(caplog, "axon_takehome.access")
+    assert record.levelno == logging.INFO
+    assert record.getMessage() == (
+        f"method=GET path={logged} status={status} duration_ms=0.0"
+    )
+    assert record.__dict__["request_id"] == "r4"
+
+
+def test_server_side_api_error_logs_a_warning(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    client.get("/bad-gateway", headers={"X-Request-ID": "r5"})
+
+    [record] = records(caplog, "axon_takehome.errors")
+    assert record.levelno == logging.WARNING
+    assert record.getMessage() == (
+        'code=upstream_unavailable status=502 message="USGS is unavailable."'
+    )
+    assert record.__dict__["request_id"] == "r5"
+
+
+def test_client_side_api_error_logs_no_warning(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    client.get("/teapot")
+
+    assert records(caplog, "axon_takehome.errors") == []

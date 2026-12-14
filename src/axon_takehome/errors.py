@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Mapping
 from http import HTTPStatus
 from typing import Any
@@ -8,6 +9,8 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from axon_takehome.middleware import request_id_var
+
+error_logger = logging.getLogger("axon_takehome.errors")
 
 
 class ApiError(Exception):
@@ -42,6 +45,14 @@ def error_response(
 
 
 async def handle_api_error(_: Request, exc: ApiError) -> JSONResponse:
+    if exc.status_code >= 500:
+        error_logger.warning(
+            'code=%s status=%d message="%s"',
+            exc.code,
+            exc.status_code,
+            exc.message,
+            extra={"request_id": request_id_var.get()},
+        )
     return error_response(exc.status_code, exc.code, exc.message, exc.details)
 
 

@@ -1,5 +1,6 @@
 import logging
 import os
+import sys
 
 import uvicorn
 
@@ -10,7 +11,7 @@ LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s [%(request_id)s] %(message)s"
 
 
 def main() -> None:
-    handler = logging.StreamHandler()
+    handler = logging.StreamHandler(sys.stdout)
     handler.addFilter(RequestIdFilter())
     logging.basicConfig(
         level=logging.INFO, format=LOG_FORMAT, handlers=[handler]
@@ -20,6 +21,7 @@ def main() -> None:
         host=os.environ.get("HOST", "127.0.0.1"),
         port=int(os.environ.get("PORT", "8000")),
         log_config=None,
+        access_log=False,
     )
 
 
