@@ -11,17 +11,19 @@ MAX_WINDOW = timedelta(days=90)
 OrderBy = Literal["time", "time-asc", "magnitude", "magnitude-asc"]
 
 
-def parse_instant(value: str) -> datetime:
+def _parse_instant(value: str) -> datetime:
     try:
-        return datetime.combine(date.fromisoformat(value), time(), UTC)
+        parsed = datetime.combine(date.fromisoformat(value), time(), UTC)
     except ValueError:
         parsed = datetime.fromisoformat(value)
     if parsed.tzinfo is None:
         raise ValueError("datetime must include a timezone offset")
+    if not 1 < parsed.year < 9999:
+        raise ValueError("datetime is out of range")
     return parsed.astimezone(UTC)
 
 
-Instant = Annotated[datetime, PlainValidator(parse_instant)]
+Instant = Annotated[datetime, PlainValidator(_parse_instant)]
 
 
 class EventParams(BaseModel):
@@ -34,7 +36,7 @@ class EventParams(BaseModel):
     order_by: OrderBy = "time"
 
 
-def iso_utc(value: datetime) -> str:
+def _iso_utc(value: datetime) -> str:
     return value.isoformat().replace("+00:00", "Z")
 
 
@@ -49,8 +51,8 @@ class EventQuery(BaseModel):
 
     def upstream_filters(self) -> dict[str, str]:
         return {
-            "starttime": iso_utc(self.start),
-            "endtime": iso_utc(self.end),
+            "starttime": _iso_utc(self.start),
+            "endtime": _iso_utc(self.end),
             "minmagnitude": str(self.min_magnitude),
         }
 
@@ -62,7 +64,7 @@ class EventQuery(BaseModel):
         }
 
 
-def invalid(field: str, message: str) -> RequestValidationError:
+def _invalid(field: str, message: str) -> RequestValidationError:
     return RequestValidationError(
         [{"loc": ("query", field), "msg": message, "type": "value_error"}]
     )
@@ -74,9 +76,9 @@ def get_event_query(
     end = params.end or request.app.state.clock().astimezone(UTC)
     start = params.start or end - DEFAULT_WINDOW
     if end <= start:
-        raise invalid("end", "end must be after start")
+        raise _invalid("end", "end must be after start")
     if end - start > MAX_WINDOW:
-        raise invalid("end", "window between start and end exceeds 90 days")
+        raise _invalid("end", "window between start and end exceeds 90 days")
     return EventQuery(
         start=start,
         end=end,
