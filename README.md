@@ -91,7 +91,7 @@ NOTES.md            decisions, AI usage, next steps
 
 ## Tests and coverage
 
-123 tests (76 module, 47 contract), all offline, at 97% line coverage. The run
+91 tests (44 module, 47 contract), all offline, at 98% line coverage. The run
 fails below 80%.
 
 ```bash

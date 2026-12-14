@@ -83,13 +83,13 @@ The envelope on the right is the fixed contract. Every failure, whether from our
   <div class="box"><b>Gate</b><span><code>uv run poe all</code> passes and I read the diff</span></div>
 </div>
 
-| Stage | Tasks                 | Why this order                                                      |
-| ---- | ---------------------- | ------------------------------------------------------------------- |
-| 1    | 01 skeleton            | every later task imports this base                                  |
-| 2    | 02 params ‖ 03 client  | the two tasks meet only at the USGS parameter dict                  |
-| 3    | 04 events + store      | this task combines tasks 02 and 03                                  |
-| 4    | 05 summary ‖ 06 report | both touch `store.py` only, because summary writes and report reads |
-| 5    | 07 docs                | README and NOTES updated after code                                 |
+| Stage | Tasks                  | Why this order                                                      |
+| ----- | ---------------------- | ------------------------------------------------------------------- |
+| 1     | 01 skeleton            | every later task imports this base                                  |
+| 2     | 02 params ‖ 03 client  | the two tasks meet only at the USGS parameter dict                  |
+| 3     | 04 events + store      | this task combines tasks 02 and 03                                  |
+| 4     | 05 summary ‖ 06 report | both touch `store.py` only, because summary writes and report reads |
+| 5     | 07 docs                | README and NOTES updated after code                                 |
 
 <p class="small">After stage 4, a code-health scan and quality review proposed fixes; I accepted or rejected each one.</p>
 
@@ -163,19 +163,19 @@ Every step raises an ApiError on failure, and one handler in errors.py renders t
 
 # Each row of the error table has its own test
 
-| USGS response                      | Our status      | Our code                  | Test in `test_usgs_client.py`       |
-| ---------------------------------- | --------------- | ------------------------- | ----------------------------------- |
-| 200 with a valid FeatureCollection | 200             | —                         | `test_200_with_feature_collection…` |
-| 204 with an empty body             | 200, `count: 0` | —                         | `test_no_matches…[204]`             |
-| 400 with a text or JSON body       | 422             | `invalid_query_parameter` | `test_400_maps…` ×3                 |
-| 404                                | 404             | `not_found`               | `test_404_maps_to_not_found`        |
-| 429, 5xx or no connection, retried | 502             | `upstream_unavailable`    | `test_429_5xx_or_unreachable…` ×3   |
-| Timeout or exceeded deadline       | 504             | `upstream_timeout`        | `test_timeout_or_deadline…` ×2      |
-| Body that does not decode or parse | 502             | `upstream_protocol_error` | `test_unreadable_body…` ×5          |
+| USGS response                      | Our status      | Our code                  | Test (module or contract)                                        |
+| ---------------------------------- | --------------- | ------------------------- | ---------------------------------------------------------------- |
+| 200 with a valid FeatureCollection | 200             | —                         | `test_events_happy_path…`                                        |
+| 204 with an empty body             | 200, `count: 0` | —                         | `test_events_204_mapped…`                                        |
+| 400 with a text or JSON body       | 422             | `invalid_query_parameter` | `test_client_error_maps…` ×2, `test_events_upstream_400…` ×3     |
+| 404                                | 404             | `not_found`               | `test_client_error_maps…[404]`                                   |
+| 429, 5xx or no connection, retried | 502             | `upstream_unavailable`    | `test_429_5xx_or_unreachable…` ×3                                |
+| Timeout or exceeded deadline       | 504             | `upstream_timeout`        | `test_timeout_or_deadline…` ×2                                   |
+| Body that does not decode or parse | 502             | `upstream_protocol_error` | `test_unreadable_body…` ×3, `test_events_upstream_malformed…` ×2 |
 
 <!--
 The spec treats any row without a test as unchecked, so I used this error table as my coverage checklist.
-Each row maps to one test, and multi-case rows use parametrised inputs. Those inputs cover three 400 bodies, 429, 503 and a refused connection, an httpx timeout, our deadline, and five unreadable bodies: not JSON, no features, bad gzip, a time out of range, and a non-numeric count. Bad upstream data is always a 502, never a 500.
+Each row has at least one test. Where the blind contract tests already pin a row, the module tests do not repeat it, so the table cites both layers. Multi-case rows use parametrised inputs. Those inputs cover three 400 bodies, 429, 503 and a refused connection, an httpx timeout, our deadline, and five unreadable bodies: not JSON, no features, bad gzip, a time out of range, and a non-numeric count. Bad upstream data is always a 502, never a 500.
 The endpoint tests also run the 204 and 400 cases through the full app. Those tests prove the response shape, error envelope, and request ID reach the caller.
 -->
 
@@ -204,13 +204,13 @@ The /count case corrupts data silently. For January 2024 at M4.5 or higher, send
 
 # Five of the fourteen design decisions in NOTES.md, with their reasons
 
-| Decision                                                                | Why                                                       |
-| ----------------------------------------------------------------------- | --------------------------------------------------------- |
-| Never forward `nodata`, and map 204 or empty 200 to `200 {count: 0}`    | a caller must not learn a 204 existed                     |
-| Send only `starttime`, `endtime`, and `minmagnitude` to `/count`        | USGS applies `limit` and switches the response format     |
-| Default `start` to `end − 7 d` instead of `now − 7 d`                   | otherwise `?end=2024-01-08` alone always fails            |
-| Use stdlib SQLite with one table and `INSERT OR REPLACE` by `id`        | adds no dependency, and writes run in `asyncio.to_thread` |
-| Keep `X-Request-ID` only when it matches `[A-Za-z0-9._-]{1,128}`        | blocks log injection and uses a uuid4 for bad values      |
+| Decision                                                             | Why                                                       |
+| -------------------------------------------------------------------- | --------------------------------------------------------- |
+| Never forward `nodata`, and map 204 or empty 200 to `200 {count: 0}` | a caller must not learn a 204 existed                     |
+| Send only `starttime`, `endtime`, and `minmagnitude` to `/count`     | USGS applies `limit` and switches the response format     |
+| Default `start` to `end − 7 d` instead of `now − 7 d`                | otherwise `?end=2024-01-08` alone always fails            |
+| Use stdlib SQLite with one table and `INSERT OR REPLACE` by `id`     | adds no dependency, and writes run in `asyncio.to_thread` |
+| Keep `X-Request-ID` only when it matches `[A-Za-z0-9._-]{1,128}`     | blocks log injection and uses a uuid4 for bad values      |
 
 <!--
 I recorded each of these five decisions in NOTES.md with its reason, so a reviewer knows every choice was deliberate.
@@ -231,9 +231,14 @@ NOTES.md records nine more decisions: two pydantic models because defaults need 
 ```json
 {
   "total_events": 0,
-  "by_magnitude": {"below_4": 0, "from_4_to_5": 0,
-                   "from_5_to_6": 0, "from_6_to_7": 0,
-                   "at_least_7": 0, "unknown": 0},
+  "by_magnitude": {
+    "below_4": 0,
+    "from_4_to_5": 0,
+    "from_5_to_6": 0,
+    "from_6_to_7": 0,
+    "at_least_7": 0,
+    "unknown": 0
+  },
   "strongest": null,
   "earliest": null,
   "latest": null
@@ -273,7 +278,8 @@ The known gap is that the three SELECT statements do not share one snapshot. A w
 </div>
 
 - I fixed a retry bug that checked the deadline after backoff sleep
-- The summary now runs `/count` and `/query` together, so its deadline stays 10 s, not 20 s
+- The summary now runs `/count` and `/query` together, so its deadline stays 10
+  s, not 20 s
 - NOTES.md records that the report's three SELECTs do not share one snapshot
 
 </div>
@@ -339,12 +345,12 @@ A reset in a finally block would drop the request ID from the 500 response and t
 
 <!-- _class: code-tight -->
 
-# 123 offline tests run in under five seconds with 97 % coverage and an 80 % floor
+# 91 offline tests run in under five seconds with 98 % coverage and an 80 % floor
 
 <div class="cols even">
 <div>
 
-- Two layers: 76 module and 47 blind contract tests
+- Two layers: 44 module and 47 blind contract tests
 - Network calls hit `httpx.MockTransport`, never mocks of our own code
 - A fake clock, timer, and sleep remove all real sleeps
 - Each test uses a fresh SQLite file under `tmp_path`
@@ -374,7 +380,7 @@ class FakeTime:
 
 <!--
 The spec requires focused, offline, deterministic tests that mock the HTTP transport instead of our own code. MockTransport meets that rule, so no test ever calls live USGS.
-The fake clock advances virtual time during each sleep call. Retry tests assert the exact backoff schedule, and deadline tests jump sixty seconds instantly.
+The fake clock advances virtual time during each sleep call. Retry tests assert the exact backoff schedule, and the deadline test jumps 9.5 seconds instantly.
 Coverage below 80 percent fails the test run. Only the uvicorn entrypoint and the default wall clock stay uncovered, and the report shows those lines as they are.
 Beyond the suite, I ran the service and used it from the outside, with only the README and the API docs: a first-time user following the README, an integrator sending about 80 requests to break the error contract, and an operator testing restarts, an upstream outage, and concurrent requests. Data survived restarts without double counting. Their findings are on the structural-issues slide.
 -->
@@ -418,11 +424,16 @@ When a contract test fails, I sort the failure against the spec. If the test mis
 
 # Seventeen known structural issues live in NOTES.md, not in extra code
 
-- The summary endpoint makes separate `/count` and `/query` calls that can disagree
-- `/v1/events` does not say when `limit` cut the results: 20 returned where the summary said 24
-- The report counts what is stored, so a summary total of 623 sits next to a report total of 1
-- The report's three SELECTs share no snapshot, and each store call opens a new connection with no indexes
-- A database failure is an untested 500 `internal_error`, and the fetched data is lost
+- The summary endpoint makes separate `/count` and `/query` calls that can
+  disagree
+- `/v1/events` does not say when `limit` cut the results: 20 returned where the
+  summary said 24
+- The report counts what is stored, so a summary total of 623 sits next to a
+  report total of 1
+- The report's three SELECTs share no snapshot, and each store call opens a new
+  connection with no indexes
+- A database failure is an untested 500 `internal_error`, and the fetched data
+  is lost
 
 <p class="small">NOTES.md lists all seventeen under "Known structural issues". Client fixes are under "What I would do with more time".</p>
 
@@ -430,7 +441,7 @@ When a contract test fails, I sort the failure against the spec. If the test mis
 These gaps are the main trade-offs. I kept the code minimal and logged each gap instead. Testing the running service as a user found the limit, report-total, and database-failure gaps.
 The summary gap surprises people most. If an event arrives between the two USGS calls, the response can report total zero with a non-null largest event.
 The report total follows the brief, because the summary stores only the largest event, but it surprised users.
-The other eleven issues are smaller. They cover fixed-width UTC text for MIN and MAX of time, an OpenAPI schema that shows FastAPI's default 422 body, repeated parameters where the last value wins, copied test fixtures, duration_ms scope, and a shared coverage file during concurrent pytest runs. They also include the summary echoing limit and order_by, gather letting the other call finish after one fails, an observability stack checked offline only, an unescaped message in the error log line, and a Starlette deprecation warning.
+The other eleven issues are smaller. They cover fixed-width UTC text for MIN and MAX of time, an OpenAPI schema that shows FastAPI's default 422 body, repeated parameters where the last value wins, duration_ms scope, and a shared coverage file during concurrent pytest runs. They also include the summary echoing limit and order_by, gather letting the other call finish after one fails, an observability stack checked offline only, an unescaped message in the error log line, a cancelled request logged as status 500, and a Starlette deprecation warning.
 -->
 
 ---
@@ -474,7 +485,8 @@ I can explain every line in this codebase, and you can ask me about any line.
 # Next steps bound each attempt and honour `Retry-After`
 
 1. Set each attempt timeout to the time left before the deadline
-2. Honour `Retry-After` and map 3xx and 401 responses to `upstream_protocol_error`
+2. Honour `Retry-After` and map 3xx and 401 responses to
+   `upstream_protocol_error`
 3. Add tests for 429-then-200 recovery, an XML 400 body, and a malformed feature
 
 <!--
@@ -516,7 +528,8 @@ INFO axon_takehome.access [demo-1] method=GET path=/v1/events status=502 duratio
 
 - One logfmt line per request, including unhandled 500s; stdlib `logging` only
 - Every 5xx `ApiError` also logs its code, so a 502 has a visible cause
-- `observability/`: Alloy ships stdout to Loki; Grafana shows rate by status, p50/p95/p99 latency by path, upstream errors by code, and warnings and errors
+- `observability/`: Alloy ships stdout to Loki; Grafana shows rate by status,
+  p50/p95/p99 latency by path, upstream errors by code, and warnings and errors
 
 ```bash
 docker compose -f observability/docker-compose.yml up --build
