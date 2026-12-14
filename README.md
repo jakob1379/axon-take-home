@@ -52,8 +52,10 @@ docker run --rm -p 8000:8000 axon-takehome
 
 - **Validate, then translate.** Only five query parameters are accepted. They
   are checked before any upstream call and renamed to USGS's names.
-- **Call USGS carefully.** Up to 3 attempts, with 0.5 s then 1 s backoff, inside
-  a 10 s deadline. Only 429, 5xx and connection failures are retried.
+- **Call USGS carefully.** Up to 3 attempts, with 0.5 s then 1 s backoff. No
+  retry starts after 10 s, but an attempt already in flight is not cut off
+  (httpx's default 5 s timeout bounds it). Only 429, 5xx and connection failures
+  are retried.
 - **One error shape.** Every upstream failure becomes the same JSON envelope,
   never a 500.
 - **Store what was fetched.** Events are upserted by `id` into
@@ -76,8 +78,11 @@ The two data endpoints accept exactly these parameters. Anything else is a 422.
 | `start`         | `end` − 7 days | a date (`2024-01-01`) or a datetime with a timezone      |
 | `end`           | now            | same as `start`; must be after it, at most 90 days later |
 | `min_magnitude` | `4.5`          | −1 to 10                                                 |
-| `limit`         | `20`           | 1 to 200; the summary accepts it but does not use it     |
+| `limit`         | `20`           | 1 to 200                                                 |
 | `order_by`      | `time`         | `time`, `time-asc`, `magnitude`, `magnitude-asc`         |
+
+The summary accepts `limit` and `order_by` but ignores both: it always asks for
+the single largest event, and `/count` takes neither.
 
 `count` in `/v1/events` is the number of events returned (at most `limit`), not
 the number that match; `/v1/events/summary` gives the total.
@@ -107,6 +112,9 @@ Every 4xx and 5xx response has one shape, and every response carries
 | 429, 5xx or no connection          | 502             | `upstream_unavailable`    |
 | Timeout or deadline exceeded       | 504             | `upstream_timeout`        |
 | Body that does not decode or parse | 502             | `upstream_protocol_error` |
+
+Anything unexpected inside the gateway, such as a database error, is a 500
+`internal_error` in the same envelope.
 
 `meta.duration_ms` measures the upstream call(s) only.
 
@@ -217,14 +225,14 @@ dead-code detection (pre-push only, it scans `src` and `tests`).
 - **Releases** (`release.yml`): PyPI trusted publishing plus an SPDX SBOM
   attached to the GitHub release.
 
-Both `pr` and `security` refuse to run against an unlocked dependency set, so
-commit `uv.lock`; `uv run poe setup` generates it.
+`pr.yml` (`uv sync --locked`) and the `deps` job of `security.yml`
+(`uv audit --locked`) refuse an unlocked dependency set, so commit `uv.lock`;
+`uv sync` writes it.
 
 Two conventions worth keeping:
 
-- **Actions are pinned to commit SHAs.** Tags are mutable; force-pushing them to
-  a credential stealer is how several 2026 supply-chain attacks worked.
-  Dependabot updates the pins for you.
+- **Actions are pinned to commit SHAs.** Tags are mutable, so a moved tag can
+  ship different code; a SHA cannot move. Dependabot updates the pins for you.
 - **Permissions are least-privilege.** Every workflow declares
   `permissions: contents: read` at the top. A job-level `permissions:` block
   _replaces_ the workflow-level one rather than extending it, so a job that

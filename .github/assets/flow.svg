@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 540" width="1200" height="540" role="img" aria-labelledby="flow-title flow-desc">
   <title id="flow-title">USGS Gateway Request Flow</title>
-  <desc id="flow-desc">Diagram showing client requests to /v1/events and /v1/events/summary passing through the FastAPI gateway (validate, translate, call USGS with 3 attempts, 0.5s then 1s backoff, and a 10s deadline), saving events to SQLite, mapping errors to one JSON error envelope, and /v1/report reading directly from SQLite with no upstream call.</desc>
+  <desc id="flow-desc">Diagram showing client requests to /v1/events and /v1/events/summary passing through the FastAPI gateway (validate, translate, call USGS with 3 attempts, 0.5s then 1s backoff, and no retry after 10s), saving events to SQLite, mapping errors to one JSON error envelope, and /v1/report reading directly from SQLite with no upstream call.</desc>
   <defs>
     <style>
       .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
@@ -57,7 +57,7 @@
   <rect x="726" y="124" width="188" height="86" rx="8" fill="#18202C" stroke="#4FD1C5" stroke-opacity="0.55" stroke-width="1.4"/>
   <text x="820" y="154" text-anchor="middle" class="sans" font-size="16" font-weight="700" fill="#F1F5F9">Call USGS</text>
   <text x="820" y="176" text-anchor="middle" class="sans" font-size="12.5" fill="#94A3B8">3 tries · 0.5s, 1s backoff</text>
-  <text x="820" y="194" text-anchor="middle" class="sans" font-size="12.5" fill="#94A3B8">10s deadline</text>
+  <text x="820" y="194" text-anchor="middle" class="sans" font-size="12.5" fill="#94A3B8">no retry after 10s</text>
 
   <!-- Gateway Middle: Error Envelope -->
   <rect x="402" y="250" width="384" height="72" rx="8" fill="#11161F" stroke="#3B4A62" stroke-width="1.2" stroke-dasharray="5 4"/>

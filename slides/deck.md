@@ -37,7 +37,8 @@ I will cover the task, my approach, the design, the error contract, and what the
 <div class="cols">
 <div>
 
-- `GET /v1/events` fetches earthquakes for five filters and saves them
+- `GET /v1/events` takes five query parameters, forwards three as USGS filters,
+  and saves the events
 - `GET /v1/events/summary` returns the total count and the largest event
 - `GET /v1/report` computes aggregates from the datastore alone
 - `GET /healthz` responds with no I/O
@@ -51,7 +52,7 @@ I will cover the task, my approach, the design, the error contract, and what the
     "code": "upstream_unavailable",
     "message": "safe to show a caller",
     "details": {},
-    "request_id": "01HXY..."
+    "request_id": "4297152f66ce46a6…"
   }
 }
 ```
@@ -83,13 +84,14 @@ The envelope on the right is the fixed contract. Every failure, whether from our
   <div class="box"><b>Gate</b><span><code>uv run poe all</code> passes and I read the diff</span></div>
 </div>
 
-| Stage | Tasks                  | Why this order                                                      |
-| ----- | ---------------------- | ------------------------------------------------------------------- |
-| 1     | 01 skeleton            | every later task imports this base                                  |
-| 2     | 02 params ‖ 03 client  | the two tasks meet only at the USGS parameter dict                  |
-| 3     | 04 events + store      | this task combines tasks 02 and 03                                  |
-| 4     | 05 summary ‖ 06 report | both touch `store.py` only, because summary writes and report reads |
-| 5     | 07 docs                | README and NOTES updated after code                                 |
+| Stage | Tasks                  | Why this order                                                  |
+| ----- | ---------------------- | --------------------------------------------------------------- |
+| 1     | 01 skeleton            | every later task imports this base                              |
+| 2     | 02 params ‖ 03 client  | the two tasks meet only at the USGS parameter dict              |
+| 3     | 04 events + store      | this task combines tasks 02 and 03                              |
+| 4     | 05 summary ‖ 06 report | each owns its route; summary writes `store.py`, report reads it |
+| 5     | 07 docs                | README and NOTES updated after code                             |
+| 6     | 08 README redesign     | last, once the code and docs were final                         |
 
 <p class="small">After stage 4, a code-health scan and quality review proposed fixes; I accepted or rejected each one.</p>
 
@@ -97,12 +99,12 @@ The envelope on the right is the fixed contract. Every failure, whether from our
 I wrote the spec first and probed live USGS. Then I split the spec into eight scoped tasks with clear done-when checks. The eighth task, a README rewrite, ran last.
 The tasks ran in dependency stages. Inside each stage, no two tasks touch the same file, so edits stayed isolated.
 After each stage, an independent review checked the diff. The next stage waited until format, lint, deptry, pyrefly, and pytest passed and I read the diff.
-I kept the code minimal. When I found a structural issue, I logged that issue in NOTES instead of adding extra code. After stage 4, I ran a code-health scan and a quality review. Both only proposed fixes, and I accepted or rejected each one.
+I kept the code minimal. Small structural fixes went into the code; issues that needed more code went into NOTES instead. After stage 4, I ran a code-health scan and a quality review. Both only proposed fixes, and I accepted or rejected each one.
 -->
 
 ---
 
-# `create_app()` injects every side effect, so tests use fakes
+# `create_app()` injects the side effects tests must control
 
 <div class="cols even" style="grid-template-columns: 4fr 8fr; gap: 40px;">
 <div style="display:flex; flex-direction:column; gap:8px;">
@@ -127,7 +129,7 @@ I kept the code minimal. When I found a structural issue, I logged that issue in
 
 <!--
 The app factory accepts five dependencies: the HTTP client, a wall clock, a monotonic timer, a sleep function, and the database path.
-Those five seams are the only boundary to the outside world. Tests replace each seam with a fake, so the test suite stays offline and instant.
+Those five seams are every side effect a test needs to control; the USGS base URL is a constant and logs go to stdout. Tests replace each seam with a fake, so the test suite stays offline and instant.
 The key module is usgs.py. All USGS knowledge lives in usgs.py, so the routes never see an httpx response.
 -->
 
@@ -148,13 +150,13 @@ The key module is usgs.py. All USGS knowledge lives in usgs.py, so the routes ne
 </div>
 
 <div class="rail">
-<b class="accent">Error rail.</b> Any validation error or <code>ApiError</code> goes to one handler in <code>errors.py</code>. That handler returns the error envelope with the same request ID as the response header. When the USGS call fails, the gateway stores nothing.
+<b class="accent">Error rail.</b> Any validation error or <code>ApiError</code> goes to a handler in <code>errors.py</code>. Every handler renders through <code>error_response</code>, which returns the error envelope with the same request ID as the response header. When the USGS call fails, the gateway stores nothing.
 </div>
 
 <!--
 Follow the request from left to right. The gateway rejects unknown parameters such as offset, format, or nodata before any call reaches USGS. Years outside 2 to 9998 are also a 422, because Python's datetime fails at the edges of its range.
-The USGS client always adds format=geojson and retries 429, 5xx, or a failed connection after 0.5 seconds and then 1 second. The client stops at a 10-second deadline.
-Every step raises an ApiError on failure, and one handler in errors.py renders that error. This design keeps all error formatting in one place.
+The USGS client adds format=geojson to every /query call, never to /count, and retries 429, 5xx, or a failed connection after 0.5 seconds and then 1 second. No retry starts after 10 seconds.
+Upstream failures raise an ApiError and bad parameters raise a validation error; both render through error_response in errors.py. This design keeps all error formatting in one place.
 -->
 
 ---
@@ -175,7 +177,7 @@ Every step raises an ApiError on failure, and one handler in errors.py renders t
 
 <!--
 The spec treats any row without a test as unchecked, so I used this error table as my coverage checklist.
-Each row has at least one test. Where the blind contract tests already pin a row, the module tests do not repeat it, so the table cites both layers. Multi-case rows use parametrised inputs. Those inputs cover three 400 bodies, 429, 503 and a refused connection, an httpx timeout, our deadline, and five unreadable bodies: not JSON, no features, bad gzip, a time out of range, and a non-numeric count. Bad upstream data is always a 502, never a 500.
+Each row has at least one test. Some rows are pinned by both the module and the blind contract tests, so the table cites both layers. Multi-case rows use parametrised inputs. Those inputs cover three 400 bodies, 429, 503 and a refused connection, an httpx timeout, our deadline, and five unreadable bodies: not JSON, no features, bad gzip, a time out of range, and a non-numeric count. Bad upstream data is always a 502, never a 500.
 The endpoint tests also run the 204 and 400 cases through the full app. Those tests prove the response shape, error envelope, and request ID reach the caller.
 -->
 
@@ -185,12 +187,12 @@ The endpoint tests also run the 204 and 400 cases through the full app. Those te
 
 # Live USGS differs from the brief in four ways
 
-| Situation                      | The brief says  | Live USGS returns                    | The USGS client                     |
-| ------------------------------ | --------------- | ------------------------------------ | ----------------------------------- |
-| No matches                     | 204, empty body | 200 with `features: []`              | returns an empty 200 for both       |
-| Bad query with `jsonerror`     | 400             | HTTP **200**, `metadata.status: 400` | maps `metadata.status ≥ 400` to 422 |
-| `/count` with `limit=20`       | the total       | `20`, not 623                        | sends only filters to `/count`      |
-| `/count` with `format=geojson` | `text/plain`    | JSON `{"count": N, …}`               | omits `format` on `/count`          |
+| Situation                      | The brief says  | Live USGS returns                    | The USGS client                  |
+| ------------------------------ | --------------- | ------------------------------------ | -------------------------------- |
+| No matches                     | 204, empty body | 200 with `features: []`              | returns an empty 200 for both    |
+| Bad query with `jsonerror`     | 400             | HTTP **200**, `metadata.status: 400` | maps `metadata.status` like HTTP |
+| `/count` with `limit=20`       | the total       | `20`, not 623                        | sends only filters to `/count`   |
+| `/count` with `format=geojson` | `text/plain`    | JSON `{"count": N, …}`               | omits `format` on `/count`       |
 
 <p class="small">I probed USGS API 2.9.0 with curl on 2026-12-14. Because the brief's table stays the graded contract, our tests cover both behaviours.</p>
 
@@ -345,7 +347,7 @@ A reset in a finally block would drop the request ID from the 500 response and t
 
 <!-- _class: code-tight -->
 
-# 91 offline tests run in under five seconds with 98 % coverage and an 80 % floor
+# 91 offline tests pass in seconds with 98 % coverage and an 80 % floor
 
 <div class="cols even">
 <div>
@@ -432,8 +434,8 @@ When a contract test fails, I sort the failure against the spec. If the test mis
   report total of 1
 - The report's three SELECTs share no snapshot, and each store call opens a new
   connection with no indexes
-- A database failure is an untested 500 `internal_error`, and the fetched data
-  is lost
+- A database failure is a generic 500 `internal_error`, and the fetched data is
+  lost
 
 <p class="small">NOTES.md lists all seventeen under "Known structural issues". Client fixes are under "What I would do with more time".</p>
 
@@ -457,9 +459,11 @@ The other eleven issues are smaller. They cover fixed-width UTC text for MIN and
 | Spec, tasks, probe     | AI-assisted, reviewed by me          |
 | Code, docs, slides     | AI-assisted, one owner per file      |
 | Logging, observability | AI-assisted, after the core task     |
-| Code review            | per task, different model family     |
+| Code review            | per stage, different model family    |
 | Blind tests            | contract and logging, other family   |
 | User testing           | 3 sessions using README and API docs |
+| Code-health cleanup    | AI scan and fixes, cross-reviewed    |
+| Test-suite slimming    | AI proposal, cross-family debate     |
 
 </div>
 <div>
@@ -472,7 +476,7 @@ The other eleven issues are smaller. They cover fixed-width UTC text for MIN and
 </div>
 </div>
 
-<p class="small">Tools: Claude Code (Claude Opus 5.5) for implementation; Gemini 4 Neon for review and the blind contract and logging tests; Claude Haiku 5.5 agents for user testing. NOTES.md logs each part and how it was checked.</p>
+<p class="small">Tools: Claude Code (Claude Opus 5.5) for implementation; Gemini 4 Neon for review and the blind contract and logging tests; Claude Haiku 5.5 agents for user testing; desloppify for the code-health scan. NOTES.md logs each part and how it was checked.</p>
 
 <!--
 Almost all of the code is AI-assisted, and I state that plainly. NOTES.md has one row per part, recorded as the work happened.
@@ -487,10 +491,11 @@ I can explain every line in this codebase, and you can ask me about any line.
 1. Set each attempt timeout to the time left before the deadline
 2. Honour `Retry-After` and map 3xx and 401 responses to
    `upstream_protocol_error`
-3. Add tests for 429-then-200 recovery, an XML 400 body, and a malformed feature
+3. Add tests for 429-then-200 recovery, an XML 400 body, and a feature with
+   missing fields
 
 <!--
-This list follows risk order. The per-attempt timeout comes first because a missing timeout is the only gap that can make a caller wait past the deadline.
+This list follows risk order. The per-attempt timeout comes first: an attempt that starts near the deadline can run httpx's 5-second default past it, to about 11 seconds.
 Next come the retry and error-mapping improvements, followed by the missing tests.
 The structural issues on the earlier slide stay logged in NOTES.md until a change needs them fixed.
 -->

@@ -20,10 +20,10 @@
 5. **Minimal scope.** I built the smallest code that meets the contract, and
    wrote structural issues down below instead of coding around them.
 
-Design in one line: `create_app()` injects every side effect (HTTP client,
-clock, monotonic timer, sleep, db path), so the tests run offline and
-deterministic with `httpx.MockTransport` and fakes, never by mocking our own
-code.
+Design in one line: `create_app()` injects every side effect the tests must
+control (HTTP client, clock, monotonic timer, sleep, db path), so the tests run
+offline and deterministic with `httpx.MockTransport` and fakes, never by mocking
+our own code.
 
 ## Decisions and trade-offs
 
@@ -115,7 +115,8 @@ code minimal.
   can make the totals and the bands disagree. An explicit read transaction would
   fix it.
 - **A database failure is a generic 500 `internal_error`.** It is in the
-  envelope, but it has no specific code and no test. User testing with a
+  envelope, but it has no specific code, and only the logging contract test
+  checks the 500 (not that the fetched data is lost). User testing with a
   read-only working directory confirmed it: `/v1/events` fetched from USGS,
   failed to store, and returned 500, so the fetched data was lost.
 - **`/v1/events` does not say when results are cut off by `limit`.** `count` is
@@ -131,8 +132,9 @@ code minimal.
   uses the last value), while unknown parameters are rejected. `/v1/report`
   accepts unknown parameters. A trailing slash gives a 307 redirect, not an
   error.
-- **`meta.duration_ms`** covers one upstream call on `/v1/events` and two on
-  `/v1/events/summary`.
+- **`meta.duration_ms`** spans the upstream call on `/v1/events` and the
+  concurrent `/count` + `/query` on `/v1/events/summary`, retries and backoff
+  included. `meta.upstream_requests` is a constant 2 and does not count retries.
 - **Running pytest concurrently in one checkout corrupts the coverage report**
   (shared `.coverage` file). Set `COVERAGE_FILE` per run in CI.
 - **The summary echoes `limit` and `order_by`** in `query` even though it does
@@ -172,7 +174,8 @@ under Known structural issues.
   left before the deadline (today one hung request can take up to httpx's 5 s
   default); map unexpected statuses (3xx, 401) to `upstream_protocol_error`
   instead of `upstream_unavailable`.
-- Tests for 429-then-200 recovery, an XML 400 body and a malformed feature.
+- Tests for 429-then-200 recovery, an XML 400 body and a feature with missing or
+  mistyped fields.
 
 ## AI usage
 
@@ -204,7 +207,7 @@ proceeding.
 | Code-health cleanup (`src/`, `tests/`)                                                                                                                                                                                                                | AI-assisted                                                                                               | Claude Code (desloppify scan), Gemini 4 Neon review              | Applied in cycles: report models moved into `store.py`; bad upstream data, `DecodingError` and connect errors mapped to 502; year bounds; plain-text 400 reason trimmed; duplicate test routes removed. Each change passed `uv run poe all`; Gemini reviewed the final batch. Scan output not included in the submission                                                                                                                                                                                                                                             |
 | Quality review proposals                                                                                                                                                                                                                              | AI-assisted                                                                                               | Claude Code                                                      | Proposals only; each was accepted or rejected individually; not included in the submission                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | User testing of the running service                                                                                                                                                                                                                   | AI-assisted                                                                                               | Claude Haiku 5.5 agents                                          | Three scripted sessions against a frozen copy of the code, README and API docs only; see Tested as a user                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Request and error logging (`middleware.py`, `errors.py`, `server.py`, `tests/test_app.py`)                                                                                                                                                            | AI-assisted                                                                                               | Claude Code                                                      | Built against a written interface sheet; 3 module tests                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Request and error logging (`middleware.py`, `errors.py`, `server.py`, `tests/test_app.py`)                                                                                                                                                            | AI-assisted                                                                                               | Claude Code                                                      | Built against a written interface sheet; 3 module tests at landing, later folded into the slimmed suite                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Blind logging tests (`tests/contract/test_logging.py`)                                                                                                                                                                                                | AI-assisted, cross-family                                                                                 | Gemini 4 Neon (medium) via T3 Code                               | Written from the same interface sheet in a checkout without the feature: 12 of 14 failed there, all on missing log records; 14 of 14 pass against the implementation. Not edited after landing                                                                                                                                                                                                                                                                                                                                                                       |
 | Observability stack (`observability/`, README section)                                                                                                                                                                                                | AI-assisted                                                                                               | Claude Code                                                      | Image tags looked up on Docker Hub; validated offline only (see Known structural issues)                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Test suite slimming (`tests/test_*.py`)                                                                                                                                                                                                               | AI-assisted                                                                                               | Claude Code (Claude Opus 5.5) with Gemini 4 Neon (medium) review | Module tests cut where the blind contract tests already pin the behaviour; the three endpoint test files merged into `tests/test_routes.py`; storage checked through `/v1/report` instead of raw SQL. 124 → 91 tests (77 → 44 module), 1014 → 544 module test lines, coverage unchanged at 97.65%. Of 49 seeded single-line bugs the old suite caught 37 and the new one catches 44; the 5 survivors are minor edges (request-ID length cap, upstream message truncation, summary `duration_ms` units, tie order of `strongest`, non-400 error status in a 200 body) |
