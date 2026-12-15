@@ -55,6 +55,7 @@ htmlcov/
 # generated or agent-internal material
 /slides/deck.html
 /slides/*.pdf
+!/slides/deck.pdf
 /slides/*.png
 /slides/SOURCES.md
 /scanner-aggregate-report.html
