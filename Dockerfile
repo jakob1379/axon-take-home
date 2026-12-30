@@ -1,5 +1,5 @@
 # Own stage so Dependabot sees the version; it only parses FROM.
-FROM ghcr.io/astral-sh/uv:0.12.3@sha256:2d890623d310b57771ce840f0da5eed5fc6d657da05ffaa45d82797b53fa3abc AS uv
+FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
 
 # --- Base Stage: Install Dependencies ---
 FROM python:3.13-slim-bookworm AS base
