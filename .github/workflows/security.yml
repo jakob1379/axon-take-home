@@ -50,4 +50,5 @@ jobs:
           # Interpolated into `docker run "${IMAGE}:${VERSION}"`, so the digest
           # pins the scanner itself. Tag is *not* v-prefixed.
           version: 3.96.0@sha256:aa821cf4ace8861c7d096d83818cdf7bb9719028a52d37a52eaad44086a52577
-          extra_args: --results=verified
+          # Lob matches pytest names (test_ + 35 chars) and calls a 403 "live".
+          extra_args: --results=verified --exclude-detectors=Lob
