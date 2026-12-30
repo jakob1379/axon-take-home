@@ -6,9 +6,9 @@ on:
 permissions:
   contents: read
 jobs:
-  # Build with no release credentials in scope, then hand the same dist/ to both
+  # Build with no release credentials in scope, then hand the results to the
   # jobs below. A compromised build dep never sees the PyPI identity, and the
-  # SBOM describes the bytes that were actually published.
+  # SBOM describes the wheel that was actually published.
   build:
     runs-on: ubuntu-latest
     steps:
@@ -24,6 +24,18 @@ jobs:
         with:
           name: dist
           path: dist/
+          if-no-files-found: error
+      # Syft doesn't look inside a wheel or sdist, so give the SBOM job the wheel
+      # installed with its locked runtime dependencies. Wheels only: no build
+      # scripts run.
+      - run: |
+          uv export --quiet --locked --no-dev --no-emit-project --output-file requirements.txt
+          uv pip install --target runtime/ --python-version 3.13 --no-deps --only-binary :all: \
+            --requirements requirements.txt dist/*.whl
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: runtime
+          path: runtime/
           if-no-files-found: error
   publish:
     needs: build
@@ -50,11 +62,11 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
-          name: dist
-          path: dist/
-      # Scan dist/, not the source tree: an SBOM should describe the artifact
-      # you shipped, not your dev dependency group.
+          name: runtime
+          path: runtime/
+      # Scan the installed wheel, not the source tree: an SBOM should describe
+      # the artifact you shipped, not your dev dependency group.
       - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
         with:
-          path: dist/
+          path: runtime/
           artifact-name: sbom.spdx.json
