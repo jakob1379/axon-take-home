@@ -193,8 +193,8 @@ uv run poe all     # run all the above sequentially
 
 `nix develop` gives you `uv` without installing it globally. With direnv,
 `use flake` in `.envrc` loads it automatically. The inputs follow moving
-branches, so commit the `flake.lock` the first run writes; otherwise two
-checkouts resolve different package sets.
+branches; the committed `flake.lock` pins them, so every checkout gets the same
+package set.
 
 `nix develop` also installs the git hooks and writes `.pre-commit-config.yaml`.
 That file is a symlink into the nix store, so edit the `hooks` block in
