@@ -2,7 +2,7 @@
 FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
 
 # --- Base Stage: Install Dependencies ---
-FROM python:3.13-slim-bookworm AS base
+FROM python:3.15-slim-bookworm AS base
 
 ENV PYTHONUNBUFFERED=True
 WORKDIR /app
@@ -17,7 +17,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-install-project --no-dev
 
 # --- Final Stage: Build Application Image ---
-FROM python:3.13-slim-bookworm AS runner
+FROM python:3.15-slim-bookworm AS runner
 
 ENV PYTHONPATH=/app/src HOST=0.0.0.0
 
